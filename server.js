@@ -43,6 +43,10 @@ async function qbtc(method, params = []) {
   if (data.error) throw Object.assign(new Error(data.error.message), { rpc: true });
   return data.result;
 }
+async function lockedBalances(userId) {
+  const rows = (await db.query("SELECT asset,balance FROM accounts WHERE user_id=$1 AND kind='locked'", [userId])).rows;
+  return Object.fromEntries(rows.map((r) => [r.asset, Number(r.balance) / 10 ** CONFIG[r.asset].decimals]));
+}
 async function addresses(user) {
   const read = async () => Object.fromEntries((await db.query(
     'SELECT chain,address FROM deposit_addresses WHERE user_id=$1', [user.id])).rows.map((r) => [r.chain, r.address]));
@@ -137,7 +141,7 @@ async function main() {
     const rows = (await db.query("SELECT asset,balance FROM accounts WHERE user_id=$1 AND kind='available'", [user.id])).rows;
     const balances = Object.fromEntries(rows.map((r) => [r.asset, Number(r.balance) / 10 ** CONFIG[r.asset].decimals]));
     const last = (await db.query('SELECT price FROM trades ORDER BY id DESC LIMIT 1')).rows[0];
-    return { userId: user.user_code, balances, price: last ? Number(last.price) / 1e6 : null,
+    return { userId: user.user_code, balances, price: last ? Number(last.price) / 1e8 : null, locked: await lockedBalances(user.id),
       addresses: await addresses(user), config: CONFIG };
   });
 

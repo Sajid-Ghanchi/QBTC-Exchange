@@ -163,19 +163,77 @@ async function changePassword() {
 }
 
 let market = { asks: [], bids: [], trades: [], orders: [], history: [] };
-const fix = (n) => n.toLocaleString('en-US', { maximumFractionDigits: 6 });
+const fix = (n) => n.toLocaleString('en-US', { maximumFractionDigits: 8 });
 const empty = (t) => `<div class="text-center text-xs text-slate-400 py-2">${t}</div>`;
 
+const toUnits = (v, d) => {
+  if (!/^\d*\.?\d*$/.test(v) || !/\d/.test(v)) return 0n;
+  const [whole, part = ''] = v.split('.');
+  return BigInt((whole || '0') + part.padEnd(d, '0').slice(0, d));
+};
+const fromUnits = (n, d) => {
+  const t = n.toString().padStart(d + 1, '0');
+  return `${t.slice(0, -d)}.${t.slice(-d)}`.replace(/\.?0+$/, '');
+};
+let lastEdit = 'qty';
+
+// Keeps Amount, Total and the order summary in step
+function syncTrade(source) {
+  if (source === 'qty' || source === 'total') lastEdit = source;
+  const buy = tradeSide === 'buy';
+  const levels = buy ? market.asks : market.bids;
+  const limit = tradeType === 'limit';
+  const price = limit ? toUnits($('trade-price-input').value, 8) : toUnits((levels[0]?.price || 0).toFixed(8), 8);
+  let qty = toUnits($('trade-amount-input').value, 8);
+  let total = toUnits($('trade-total-input').value, 6);
+  if (price > 0n) {
+    if (lastEdit === 'total') {
+      qty = total * 10n ** 10n / price;
+      $('trade-amount-input').value = total ? fromUnits(qty, 8) : '';
+    } else {
+      total = qty * price / 10n ** 10n;
+      $('trade-total-input').value = qty ? fromUnits(total, 6) : '';
+    }
+  }
+  const pay = Number(fromUnits(total, 6));
+  const amount = Number(fromUnits(qty, 8));
+  const approx = limit ? '' : '≈ ';
+  $('trade-summary').innerHTML = !price ? (limit ? 'Enter a price' : 'No orders in the book right now') : buy
+    ? `You pay: <b>${approx}${fix(pay)} USDT</b><br>Fee 0.1%: ${fix(amount / 1000)} QBTC<br>You receive: <b class="text-neonGreen">${approx}${fix(amount * 0.999)} QBTC</b>`
+    : `You sell: <b>${approx}${fix(amount)} QBTC</b><br>Fee 0.1%: ${fix(pay / 1000)} USDT<br>You receive: <b class="text-neonGreen">${approx}${fix(pay * 0.999)} USDT</b>`;
+}
+function setPercent(percent) {
+  if (tradeSide === 'buy') {
+    $('trade-total-input').value = fromUnits(toUnits(me.balances.USDT.toFixed(6), 6) * BigInt(percent) / 100n, 6);
+    syncTrade('total');
+  } else {
+    $('trade-amount-input').value = fromUnits(toUnits(me.balances.QBTC.toFixed(8), 8) * BigInt(percent) / 100n, 8);
+    syncTrade('qty');
+  }
+}
 function fillTradePrice(price) {
-  if (tradeType === 'limit') $('trade-price-input').value = price;
+  if (tradeType !== 'limit') return;
+  $('trade-price-input').value = price.toFixed(8).replace(/\.?0+$/, '');
+  syncTrade();
 }
 function renderOrderBook() {
-  const row = (o, color) => `<div onclick="fillTradePrice(${o.price})" class="grid grid-cols-3 text-xs py-1 cursor-pointer tabular-nums">
-    <span class="text-[#ff4d6d]">${color === 'sell' ? fix(o.qty) : ''}</span><span class="text-center text-white font-bold">${fix(o.price)}</span>
-    <span class="text-right text-neonGreen">${color === 'buy' ? fix(o.qty) : ''}</span></div>`;
-  $('order-book-rows').innerHTML = [...market.asks].reverse().map((o) => row(o, 'sell')).join('') + market.bids.map((o) => row(o, 'buy')).join('') || empty('No orders yet');
-  $('ob-total-sell').textContent = fix(market.asks.reduce((a, o) => a + o.qty, 0));
-  $('ob-total-buy').textContent = fix(market.bids.reduce((a, o) => a + o.qty, 0));
+  const cell = (o, buy) => {
+    if (!o) return '<div></div>';
+    const values = [`<span class="text-slate-300">${fix(o.total)}</span>`, `<span class="text-white">${fix(o.qty)}</span>`,
+      `<b class="${buy ? 'text-neonGreen' : 'text-[#ff4d6d]'}">${fix(o.price)}</b>`];
+    if (!buy) values.reverse();
+    return `<div onclick="fillTradePrice(${o.price})" class="grid grid-cols-3 gap-1 cursor-pointer ${buy ? 'text-right' : ''}">${values.join('')}</div>`;
+  };
+  const head = (names) => `<div class="grid grid-cols-3 gap-1">${names.map((n) => `<span>${n}</span>`).join('')}</div>`;
+  const sum = (list, key) => fix(+list.reduce((a, o) => a + o[key], 0).toFixed(8));
+  const rows = Math.max(market.bids.length, market.asks.length);
+  $('book').innerHTML = `<div class="grid grid-cols-2 gap-3 text-[10px] tabular-nums">
+    <div class="text-right text-neonGreen font-bold">BUY ORDERS</div><div class="text-[#ff4d6d] font-bold">SELL ORDERS</div>
+    <div class="text-right text-slate-400">${head(['Total USDT', 'QBTC', 'Price'])}</div><div class="text-slate-400">${head(['Price', 'QBTC', 'Total USDT'])}</div>
+    ${Array.from({ length: rows }, (_, i) => cell(market.bids[i], true) + cell(market.asks[i], false)).join('')}
+    <div class="text-right border-t border-blue-500/30 pt-1 text-neonGreen">${sum(market.bids, 'total')} USDT · ${sum(market.bids, 'qty')} QBTC</div>
+    <div class="border-t border-blue-500/30 pt-1 text-[#ff4d6d]">${sum(market.asks, 'qty')} QBTC · ${sum(market.asks, 'total')} USDT</div></div>
+    ${rows ? '' : empty('No orders yet')}`;
 }
 async function loadMarket() {
   if (!me) return;
@@ -185,7 +243,9 @@ async function loadMarket() {
   $('trade-live-price').textContent = last ? `$${fix(last)}` : '—';
   $('trade-avail-usdt').textContent = `${fix(me.balances.USDT)} USDT`;
   $('trade-avail-qbtc').textContent = `${fix(me.balances.QBTC)} QBTC`;
+  $('trade-locked').textContent = `In open orders: ${fix(me.locked.USDT || 0)} USDT, ${fix(me.locked.QBTC || 0)} QBTC`;
   renderOrderBook();
+  syncTrade();
   $('recent-trades').innerHTML = market.trades.map((t) => `<div class="grid grid-cols-3 text-xs py-1 tabular-nums">
     <span class="${t.side === 'buy' ? 'text-neonGreen' : 'text-[#ff4d6d]'} font-bold">${fix(t.price)}</span><span class="text-center text-white">${fix(t.qty)}</span>
     <span class="text-right text-slate-400">${new Date(t.created_at).toLocaleTimeString('en-IN')}</span></div>`).join('') || empty('No trades yet');
@@ -202,7 +262,10 @@ async function submitTradeOrder() {
   const btn = $('trade-submit-btn');
   btn.disabled = true;
   try {
-    const r = await api('/api/orders', { side: tradeSide, type: tradeType, price: $('trade-price-input').value, quantity: $('trade-amount-input').value });
+    const byTotal = tradeType === 'market' && lastEdit === 'total';
+    const r = await api('/api/orders', { side: tradeSide, type: tradeType, price: $('trade-price-input').value,
+      ...(byTotal ? { total: $('trade-total-input').value } : { quantity: $('trade-amount-input').value }) });
+    $('trade-amount-input').value = $('trade-total-input').value = '';
     showToast(r.status === 'open' ? `Order placed, filled ${r.filled} QBTC` : `Order ${r.status}, filled ${r.filled} QBTC`);
     await refreshAll();
   } catch (e) { showToast(e.message, true); }
@@ -320,4 +383,24 @@ window.addEventListener('DOMContentLoaded', () => {
   $('screen-withdraw').querySelector('[onclick="simulateQrScan()"]')?.remove();
   $('screen-trade').children[0].insertAdjacentHTML('afterend', `<div class="rounded-2xl border border-sky-400 bg-blue-500/15 p-3 text-xs text-white">
     <b class="text-sm">Trading fee: 0.1% for buyer and 0.1% for seller</b><br>Buyer pays in the QBTC received, seller pays in the USDT received.</div>`);
+});
+
+const originalTradeSide = setTradeSide;
+setTradeSide = (side) => { originalTradeSide(side); syncTrade(); };
+const clearedTradeType = setTradeType;
+setTradeType = (type) => { clearedTradeType(type); syncTrade(); };
+window.addEventListener('DOMContentLoaded', () => {
+  $('order-book-rows').parentElement.innerHTML = '<div id="book"></div>';
+  for (const id of ['trade-price-input', 'trade-amount-input']) {
+    $(id).step = 'any';
+    $(id).parentElement.querySelectorAll('[onclick^="stepTradeInput"]').forEach((b) => b.remove());
+  }
+  $('trade-amount-input').parentElement.insertAdjacentHTML('afterend', `
+    <label class="block text-xs text-slate-300 mt-2">Total (USDT)<div class="cyber-input-box px-3.5 py-3 mt-1">
+      <input id="trade-total-input" type="number" step="any" inputmode="decimal" placeholder="Spend or receive in USDT" class="bg-transparent text-white font-bold w-full outline-none"></div></label>
+    <div class="grid grid-cols-4 gap-2 mt-2">${[25, 50, 75, 100].map((p) => `<button type="button" onclick="setPercent(${p})" class="py-1.5 rounded-full border border-blue-500/45 text-xs font-bold text-white">${p === 100 ? 'Max' : p + '%'}</button>`).join('')}</div>
+    <div id="trade-summary" class="text-xs text-slate-300 mt-2 leading-relaxed"></div><div id="trade-locked" class="text-[11px] text-slate-400"></div>`);
+  $('trade-price-input').addEventListener('input', () => syncTrade());
+  $('trade-amount-input').addEventListener('input', () => syncTrade('qty'));
+  $('trade-total-input').addEventListener('input', () => syncTrade('total'));
 });
