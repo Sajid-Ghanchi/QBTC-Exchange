@@ -86,7 +86,7 @@ module.exports = async ({ app, db, currentUser, CONFIG, qbtc }) => {
       // One at a time per chain; anything stuck in "sending" needs the admin
       const busy = await db.query("SELECT 1 FROM withdrawals WHERE chain=$1 AND status IN ('sending','broadcast')", [chain]);
       if (busy.rows[0] || (chain === 'polygon' && !token)) continue;
-      const next = (await db.query("SELECT id FROM withdrawals WHERE chain=$1 AND status='pending' ORDER BY updated_at LIMIT 1", [chain])).rows[0];
+      const next = (await db.query("SELECT id FROM withdrawals WHERE chain=$1 AND status='pending' AND (approved OR (SELECT value FROM settings WHERE key='withdrawals_manual')='false') ORDER BY updated_at LIMIT 1", [chain])).rows[0];
       const w = next && (await set(next.id, 'pending', 'sending', null, null)).rows[0];
       if (!w) continue;
       const net = BigInt(w.amount) - BigInt(w.fee);

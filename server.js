@@ -28,7 +28,7 @@ async function startSession(req, reply, userId) {
 }
 async function currentUser(req) {
   const r = await db.query(
-    'SELECT u.id, u.user_code FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()',
+    'SELECT u.id, u.user_code FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now() AND NOT u.blocked',
     [sha(req.cookies.sid || '')]);
   if (!r.rows[0]) throw fail(401, 'Please log in');
   return r.rows[0];
@@ -146,6 +146,7 @@ async function main() {
   });
 
   await require('./trade')({ app, db, currentUser });
+  await require('./stats')({ db, qbtc, log: app.log });
   await require('./withdraw')({ app, db, currentUser, CONFIG, qbtc });
   await app.listen({ port: 3000, host: '0.0.0.0' });
   require('./worker')({ db, CONFIG, qbtc, log: app.log });

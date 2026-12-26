@@ -70,6 +70,7 @@ module.exports = async ({ app, db, currentUser }) => {
 
   async function place(c, user, side, type, qty, limit, budget = null) {
       const buy = side === 'buy';
+      if ((await c.query("SELECT value FROM settings WHERE key='trading_enabled'")).rows[0]?.value === 'false') throw fail('Trading is paused right now');
       const o = (await c.query(`INSERT INTO orders(user_id,side,type,price,quantity) VALUES($1,$2,$3,$4,$5) RETURNING id,user_id,side`,
         [user.id, side, type, limit && String(limit), String(qty)])).rows[0];
       let locked = 0n;
