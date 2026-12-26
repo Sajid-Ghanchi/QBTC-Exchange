@@ -19,7 +19,7 @@ const newCode = () => {
   return `QB-${g()}-${g()}`;
 };
 const checkPassword = (p) => {
-  if (typeof p !== 'string' || p.length < 10 || p.length > 128) throw fail(400, 'Password kam se kam 10 characters ka ho');
+  if (typeof p !== 'string' || p.length < 10 || p.length > 128) throw fail(400, 'Password must be at least 10 characters');
 };
 async function startSession(req, reply, userId) {
   const token = crypto.randomBytes(32).toString('hex');
@@ -30,7 +30,7 @@ async function currentUser(req) {
   const r = await db.query(
     'SELECT u.id, u.user_code FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()',
     [sha(req.cookies.sid || '')]);
-  if (!r.rows[0]) throw fail(401, 'Login karein');
+  if (!r.rows[0]) throw fail(401, 'Please log in');
   return r.rows[0];
 }
 async function qbtc(method, params = []) {
@@ -55,7 +55,7 @@ async function addresses(user) {
     qbtc: async () => save('qbtc', await qbtc('getnewaddress', [user.user_code]), null),
   };
   for (const chain of Object.keys(make)) {
-    if (!have[chain]) await make[chain]().catch((e) => app.log.error(e, `${chain} address nahi bana`));
+    if (!have[chain]) await make[chain]().catch((e) => app.log.error(e, `${chain} address not created`));
   }
   return read();
 }
@@ -93,20 +93,37 @@ async function main() {
   app.post('/api/login', limited, async (req, reply) => {
     const { userId, password } = req.body || {};
     const u = (await db.query('SELECT * FROM users WHERE user_code=$1', [clean(userId).toUpperCase()])).rows[0];
-    if (!u || !(await argon2.verify(u.password_hash, String(password)))) throw fail(401, 'User ID ya password galat hai');
+    if (!u || !(await argon2.verify(u.password_hash, String(password)))) throw fail(401, 'Wrong User ID or password');
     await startSession(req, reply, u.id);
     return { ok: true };
   });
 
-  // Password bhool gaye: User ID + recovery phrase se naya password
+  // Forgot password: reset with User ID + recovery phrase
   app.post('/api/recover', limited, async (req) => {
     const { userId, phrase, password } = req.body || {};
     checkPassword(password);
     const u = (await db.query('SELECT * FROM users WHERE user_code=$1', [clean(userId).toUpperCase()])).rows[0];
-    if (!u || !(await argon2.verify(u.recovery_hash, clean(phrase)))) throw fail(401, 'User ID ya recovery phrase galat hai');
+    if (!u || !(await argon2.verify(u.recovery_hash, clean(phrase)))) throw fail(401, 'Wrong User ID or recovery phrase');
     await db.query('UPDATE users SET password_hash=$1 WHERE id=$2', [await argon2.hash(password), u.id]);
     await db.query('DELETE FROM sessions WHERE user_id=$1', [u.id]);
     return { ok: true };
+  });
+
+  app.post('/api/change-password', limited, async (req) => {
+    const user = await currentUser(req);
+    const { current, password } = req.body || {};
+    checkPassword(password);
+    const u = (await db.query('SELECT password_hash FROM users WHERE id=$1', [user.id])).rows[0];
+    if (!(await argon2.verify(u.password_hash, String(current)))) throw fail(400, 'Current password is wrong');
+    await db.query('UPDATE users SET password_hash=$1 WHERE id=$2', [await argon2.hash(password), user.id]);
+    await db.query('DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2', [user.id, sha(req.cookies.sid)]);
+    return { ok: true };
+  });
+
+  app.get('/api/history', async (req) => {
+    const user = await currentUser(req);
+    return (await db.query('SELECT asset,txid,amount,confirmations,status,created_at FROM deposits WHERE user_id=$1 ORDER BY id DESC LIMIT 50', [user.id])).rows
+      .map((d) => ({ ...d, type: 'deposit', amount: Number(d.amount) / 10 ** CONFIG[d.asset].decimals }));
   });
 
   app.post('/api/logout', async (req, reply) => {
@@ -125,5 +142,6 @@ async function main() {
   });
 
   await app.listen({ port: 3000, host: '0.0.0.0' });
+  require('./worker')({ db, CONFIG, qbtc, log: app.log });
 }
 main().catch((e) => { app.log.error(e); process.exit(1); });
