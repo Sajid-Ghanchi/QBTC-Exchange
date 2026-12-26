@@ -1,0 +1,137 @@
+// Order book and matching. Amounts: QBTC 8 decimals, USDT and price 6 decimals.
+const SCALE = 10n ** 8n;
+const fail = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
+const units = (value, d) => {
+  const m = new RegExp(`^(\\d{1,9})(?:\\.(\\d{1,${d}}))?$`).exec(String(value));
+  if (!m) throw fail(`Enter a valid number (max ${d} decimals)`);
+  return BigInt(m[1] + (m[2] || '').padEnd(d, '0'));
+};
+
+async function post(c, type, reference, lines) {
+  const j = (await c.query('INSERT INTO journal(type,reference) VALUES($1,$2) RETURNING id', [type, reference])).rows[0].id;
+  for (const [user, asset, kind, amount] of lines) {
+    if (amount === 0n) continue;
+    await c.query(`INSERT INTO entries(journal_id,account_id,amount) SELECT $1::bigint,id,$2::bigint FROM accounts
+      WHERE user_id IS NOT DISTINCT FROM $3::bigint AND asset=$4 AND kind=$5`, [j, String(amount), user, asset, kind]);
+  }
+}
+const move = (user, asset, from, to, amount) => [[user, asset, from, -amount], [user, asset, to, amount]];
+
+module.exports = async ({ app, db, currentUser }) => {
+  await db.query(`ALTER TABLE trades ADD COLUMN IF NOT EXISTS buyer_fee BIGINT NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS seller_fee BIGINT NOT NULL DEFAULT 0`);
+  await db.query('ALTER TABLE orders ADD COLUMN IF NOT EXISTS locked BIGINT NOT NULL DEFAULT 0');
+
+  // One trading action at a time: simple and safe for a small exchange
+  async function serial(work) {
+    const c = await db.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query('SELECT pg_advisory_xact_lock(1)');
+      const result = await work(c);
+      await c.query('COMMIT');
+      return result;
+    } catch (e) {
+      await c.query('ROLLBACK');
+      throw e.code === '23514' ? fail('Insufficient balance') : e;
+    } finally {
+      c.release();
+    }
+  }
+  const release = async (c, o, locked) => {
+    if (locked > 0n) await post(c, 'unlock', `order:${o.id}`, move(o.user_id, o.side === 'buy' ? 'USDT' : 'QBTC', 'locked', 'available', locked));
+    await c.query('UPDATE orders SET locked=0 WHERE id=$1', [o.id]);
+  };
+
+  app.post('/api/orders', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req) => {
+    const user = await currentUser(req);
+    const { side, type, price, quantity } = req.body || {};
+    if (!['buy', 'sell'].includes(side) || !['limit', 'market'].includes(type)) throw fail('Invalid order');
+    const qty = units(quantity, 8);
+    const limit = type === 'limit' ? units(price, 6) : null;
+    if (qty < SCALE) throw fail('Minimum order is 1 QBTC');
+    if (limit !== null && (limit < 1000n || limit > 1000000000000n)) throw fail('Price must be between 0.001 and 1,000,000 USDT');
+    const buy = side === 'buy';
+
+    return serial(async (c) => {
+      const o = (await c.query(`INSERT INTO orders(user_id,side,type,price,quantity) VALUES($1,$2,$3,$4,$5) RETURNING id,user_id,side`,
+        [user.id, side, type, limit && String(limit), String(qty)])).rows[0];
+      let locked = 0n;
+      if (limit !== null) {
+        locked = buy ? qty * limit / SCALE : qty;
+        await post(c, 'lock', `order:${o.id}`, move(user.id, buy ? 'USDT' : 'QBTC', 'available', 'locked', locked));
+      }
+      let left = qty;
+      for (let n = 0; left > 0n; n++) {
+        const m = (await c.query(`SELECT * FROM orders WHERE status='open' AND type='limit' AND side=$1
+          AND ($2::bigint IS NULL OR price ${buy ? '<=' : '>='} $2) ORDER BY price ${buy ? 'ASC' : 'DESC'}, id LIMIT 1`,
+          [buy ? 'sell' : 'buy', limit && String(limit)])).rows[0];
+        if (!m || String(m.user_id) === String(user.id)) break; // never trade with yourself
+        const p = BigInt(m.price);
+        const open = BigInt(m.quantity) - BigInt(m.filled);
+        let q = left < open ? left : open;
+        if (limit === null) {
+          const asset = buy ? 'USDT' : 'QBTC';
+          const free = BigInt((await c.query("SELECT balance FROM accounts WHERE user_id=$1 AND asset=$2 AND kind='available'", [user.id, asset])).rows[0].balance);
+          const max = buy ? free * SCALE / p : free;
+          if (max < q) q = max;
+          if (q <= 0n) break;
+          const need = buy ? q * p / SCALE : q;
+          await post(c, 'lock', `order:${o.id}:${n}`, move(user.id, asset, 'available', 'locked', need));
+          locked += need;
+        }
+        const cost = q * p / SCALE;
+        const buyer = buy ? user.id : m.user_id;
+        const seller = buy ? m.user_id : user.id;
+        const feeQ = q / 1000n; // 0.1% from what the buyer receives
+        const feeU = cost / 1000n; // 0.1% from what the seller receives
+        const t = (await c.query(`INSERT INTO trades(buy_order_id,sell_order_id,price,quantity,buyer_fee,seller_fee)
+          VALUES($1,$2,$3,$4,$5,$6) RETURNING id`, [buy ? o.id : m.id, buy ? m.id : o.id, String(p), String(q), String(feeQ), String(feeU)])).rows[0];
+        await post(c, 'trade', `trade:${t.id}`, [
+          [buyer, 'USDT', 'locked', -cost], [seller, 'USDT', 'available', cost - feeU], [null, 'USDT', 'fees', feeU],
+          [seller, 'QBTC', 'locked', -q], [buyer, 'QBTC', 'available', q - feeQ], [null, 'QBTC', 'fees', feeQ]]);
+        const makerUsed = m.side === 'buy' ? cost : q;
+        const done = q === open;
+        await c.query('UPDATE orders SET filled=filled+$2, locked=locked-$3, status=$4 WHERE id=$1',
+          [m.id, String(q), String(makerUsed), done ? 'filled' : 'open']);
+        if (done) await release(c, m, BigInt(m.locked) - makerUsed);
+        locked -= buy ? cost : q;
+        left -= q;
+      }
+      const best = (await c.query(`SELECT 1 FROM orders WHERE status='open' AND user_id=$1 AND side=$2 AND id<>$3
+        AND ($4::bigint IS NULL OR price ${buy ? '<=' : '>='} $4) LIMIT 1`, [user.id, buy ? 'sell' : 'buy', o.id, limit && String(limit)])).rows[0];
+      const status = left === 0n ? 'filled' : limit !== null && !best ? 'open' : 'cancelled';
+      await c.query('UPDATE orders SET filled=$2, locked=$3, status=$4 WHERE id=$1', [o.id, String(qty - left), String(locked), status]);
+      if (status !== 'open') await release(c, o, locked);
+      return { status, filled: Number(qty - left) / 1e8 };
+    });
+  });
+
+  app.post('/api/orders/cancel', async (req) => {
+    const user = await currentUser(req);
+    return serial(async (c) => {
+      const o = (await c.query("SELECT * FROM orders WHERE id=$1 AND user_id=$2 AND status='open'", [Number(req.body?.id) || 0, user.id])).rows[0];
+      if (!o) throw fail('Order is not open', 404);
+      await c.query("UPDATE orders SET status='cancelled' WHERE id=$1", [o.id]);
+      await release(c, o, BigInt(o.locked));
+      return { ok: true };
+    });
+  });
+
+  app.get('/api/market', async (req) => {
+    const user = await currentUser(req);
+    const rows = async (sql, args) => (await db.query(sql, args)).rows;
+    const side = (s, dir) => rows(`SELECT price/1e6::float8 AS price, SUM(quantity-filled)/1e8::float8 AS qty FROM orders
+      WHERE status='open' AND side=$1 GROUP BY price ORDER BY orders.price ${dir} LIMIT 6`, [s]);
+    return {
+      asks: await side('sell', 'ASC'), bids: await side('buy', 'DESC'),
+      trades: await rows(`SELECT t.price/1e6::float8 AS price, t.quantity/1e8::float8 AS qty, t.created_at,
+        CASE WHEN t.buy_order_id > t.sell_order_id THEN 'buy' ELSE 'sell' END AS side FROM trades t ORDER BY t.id DESC LIMIT 6`),
+      orders: await rows(`SELECT id,side,price/1e6::float8 AS price,quantity/1e8::float8 AS qty,filled/1e8::float8 AS filled
+        FROM orders WHERE user_id=$1 AND status='open' ORDER BY id DESC`, [user.id]),
+      history: await rows(`SELECT t.id,o.side,t.price/1e6::float8 AS price,t.quantity/1e8::float8 AS qty,t.created_at,
+        CASE WHEN o.side='buy' THEN t.buyer_fee/1e8::float8 ELSE t.seller_fee/1e6::float8 END AS fee
+        FROM trades t JOIN orders o ON o.id IN (t.buy_order_id,t.sell_order_id) WHERE o.user_id=$1 ORDER BY t.id DESC LIMIT 50`, [user.id]),
+    };
+  });
+};

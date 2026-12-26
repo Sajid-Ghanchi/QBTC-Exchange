@@ -23,11 +23,11 @@ function switchAuthTab(mode) {
   const off = 'py-3.5 px-3 flex items-center justify-center gap-2 text-sm font-semibold text-slate-300';
   $('tab-create').className = mode === 'create' ? on : off;
   $('tab-login').className = mode === 'create' ? off : on;
-  if (mode === 'create') box.innerHTML = field('pw1', 'Password (10+ characters)') + field('pw2', 'Confirm password') + button('Create Account', 'handleAuthSubmit()');
+  if (mode === 'create') box.innerHTML = field('pw1', 'Password (12-50, letters and numbers)') + field('pw2', 'Confirm password') + button('Create Account', 'handleAuthSubmit()');
   else if (mode === 'login') box.innerHTML = field('uid', 'User ID', 'text') + field('pw1', 'Password') + button('Login', 'handleAuthSubmit()')
     + `<button onclick="switchAuthTab('recover')" class="w-full text-xs text-sky-300 underline">Forgot password?</button>`;
   else box.innerHTML = field('uid', 'User ID', 'text') + field('phrase', 'Recovery phrase (12 words)', 'text')
-    + field('pw1', 'New password') + field('pw2', 'Confirm new password') + button('Reset Password', 'handleAuthSubmit()');
+    + field('pw1', 'New password (12-50, letters and numbers)') + field('pw2', 'Confirm new password') + button('Reset Password', 'handleAuthSubmit()');
 }
 
 async function handleAuthSubmit() {
@@ -116,14 +116,15 @@ function copyDepositAddress() {
   if (address) copyText(address, 'Address copied!');
 }
 
-// Trade and withdraw come in the next parts
-function renderOrderBook() {}
+// Withdraw comes in the next part
 function renderWithdraw() {}
 async function renderHistory() {
   if (!me) return;
-  const items = (await api('/api/history')).filter((i) => historyFilter === 'all' || i.type === historyFilter);
+  const trades = market.history.map((t) => ({ ...t, type: 'trade' }));
+  const items = [...await api('/api/history'), ...trades].sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+    .filter((i) => historyFilter === 'all' || i.type === historyFilter);
   const label = { credited: 'Completed', pending: 'Pending', failed: 'Below minimum' };
-  $('history-list').innerHTML = items.map((i) => `<div class="glass-card p-4 flex justify-between gap-3">
+  $('history-list').innerHTML = items.map((i) => i.type === 'trade' ? `<div class="glass-card p-4 text-sm text-white"><b>${i.side.toUpperCase()} ${i.qty} QBTC @ ${i.price} USDT</b><div class="text-xs text-slate-400">Fee ${i.fee} ${i.side === 'buy' ? 'QBTC' : 'USDT'} · ${new Date(i.created_at).toLocaleString('en-IN')}</div></div>` : `<div class="glass-card p-4 flex justify-between gap-3">
     <div class="min-w-0"><div class="text-sm font-bold text-white">${i.asset} Deposit</div>
       <div class="text-xs text-slate-400">${new Date(i.created_at).toLocaleString('en-IN')}</div>
       <div class="text-xs text-slate-500 truncate">${i.txid}</div></div>
@@ -135,7 +136,7 @@ async function renderHistory() {
 window.addEventListener('DOMContentLoaded', () => {
   box = $('auth-submit-btn').parentElement;
   switchAuthTab('create');
-  for (const s of ['trade', 'withdraw']) {
+  for (const s of ['withdraw']) {
     $(`screen-${s}`).innerHTML = '<div class="glass-card p-6 text-center text-sm text-slate-200">Coming soon.</div>';
   }
   const warn = document.createElement('div');
@@ -153,8 +154,8 @@ window.addEventListener('DOMContentLoaded', () => {
 function openChangePassword() {
   toggleUserDropdown(false);
   document.body.insertAdjacentHTML('beforeend', `<div id="pw-modal" class="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-5">
-    <div class="glass-card p-5 w-full max-w-sm space-y-3">${field('cur', 'Current password')}${field('new1', 'New password')}${field('new2', 'Confirm new password')}
-    ${button('Change Password', 'changePassword()')}<button onclick="$('pw-modal').remove()" class="w-full text-xs text-slate-300">Cancel</button></div></div>`);
+    <div class="glass-card p-5 w-full max-w-sm space-y-3">${field('cur', 'Current password')}${field('new1', 'New password (12-50, letters and numbers)')}${field('new2', 'Confirm new password')}
+    <p id="pw-error" class="text-xs font-bold text-rose-400"></p>${button('Change Password', 'changePassword()')}<button onclick="$('pw-modal').remove()" class="w-full text-xs text-slate-300">Cancel</button></div></div>`);
 }
 async function changePassword() {
   try {
@@ -162,5 +163,65 @@ async function changePassword() {
     await api('/api/change-password', { current: $('cur').value, password: $('new1').value });
     $('pw-modal').remove();
     showToast('Password changed');
-  } catch (e) { showToast(e.message, true); }
+  } catch (e) { $('pw-error').textContent = e.message; }
 }
+
+let market = { asks: [], bids: [], trades: [], orders: [], history: [] };
+const fix = (n) => n.toLocaleString('en-US', { maximumFractionDigits: 6 });
+const empty = (t) => `<div class="text-center text-xs text-slate-400 py-2">${t}</div>`;
+
+function fillTradePrice(price) {
+  if (tradeType === 'limit') $('trade-price-input').value = price;
+}
+function renderOrderBook() {
+  const row = (o, color) => `<div onclick="fillTradePrice(${o.price})" class="grid grid-cols-3 text-xs py-1 cursor-pointer tabular-nums">
+    <span class="text-[#ff4d6d]">${color === 'sell' ? fix(o.qty) : ''}</span><span class="text-center text-white font-bold">${fix(o.price)}</span>
+    <span class="text-right text-neonGreen">${color === 'buy' ? fix(o.qty) : ''}</span></div>`;
+  $('order-book-rows').innerHTML = [...market.asks].reverse().map((o) => row(o, 'sell')).join('') + market.bids.map((o) => row(o, 'buy')).join('') || empty('No orders yet');
+  $('ob-total-sell').textContent = fix(market.asks.reduce((a, o) => a + o.qty, 0));
+  $('ob-total-buy').textContent = fix(market.bids.reduce((a, o) => a + o.qty, 0));
+}
+async function loadMarket() {
+  if (!me) return;
+  market = await api('/api/market');
+  const last = market.trades[0]?.price;
+  APP_DATA.market.price = last || APP_DATA.market.price;
+  $('trade-live-price').textContent = last ? `$${fix(last)}` : '—';
+  $('trade-avail-usdt').textContent = `${fix(me.balances.USDT)} USDT`;
+  $('trade-avail-qbtc').textContent = `${fix(me.balances.QBTC)} QBTC`;
+  renderOrderBook();
+  $('recent-trades').innerHTML = market.trades.map((t) => `<div class="grid grid-cols-3 text-xs py-1 tabular-nums">
+    <span class="${t.side === 'buy' ? 'text-neonGreen' : 'text-[#ff4d6d]'} font-bold">${fix(t.price)}</span><span class="text-center text-white">${fix(t.qty)}</span>
+    <span class="text-right text-slate-400">${new Date(t.created_at).toLocaleTimeString('en-IN')}</span></div>`).join('') || empty('No trades yet');
+  $('my-orders').innerHTML = market.orders.map((o) => `<div class="flex justify-between items-center text-xs py-1.5 text-white">
+    <span><b class="${o.side === 'buy' ? 'text-neonGreen' : 'text-[#ff4d6d]'}">${o.side.toUpperCase()}</b> ${fix(o.qty - o.filled)} QBTC @ ${fix(o.price)}</span>
+    <button onclick="cancelOrder(${o.id})" class="text-rose-300 underline">Cancel</button></div>`).join('') || empty('No open orders');
+}
+async function refreshAll() {
+  me = await api('/api/me');
+  refresh();
+  await loadMarket();
+}
+async function submitTradeOrder() {
+  const btn = $('trade-submit-btn');
+  btn.disabled = true;
+  try {
+    const r = await api('/api/orders', { side: tradeSide, type: tradeType, price: $('trade-price-input').value, quantity: $('trade-amount-input').value });
+    showToast(r.status === 'open' ? `Order placed, filled ${r.filled} QBTC` : `Order ${r.status}, filled ${r.filled} QBTC`);
+    await refreshAll();
+  } catch (e) { showToast(e.message, true); }
+  btn.disabled = false;
+}
+async function cancelOrder(id) {
+  try { await api('/api/orders/cancel', { id }); await refreshAll(); } catch (e) { showToast(e.message, true); }
+}
+const card = (title, id) => `<div class="glass-card p-4"><div class="text-sm font-extrabold text-white mb-1">${title}</div><div id="${id}"></div></div>`;
+
+window.addEventListener('DOMContentLoaded', () => {
+  document.head.insertAdjacentHTML('beforeend', '<style>#toast-container{z-index:100}</style>');
+  $('home-assets-list').parentElement.insertAdjacentHTML('afterend', card('Recent Trades (Price · QBTC · Time)', 'recent-trades'));
+  $('screen-trade').insertAdjacentHTML('beforeend', card('My Open Orders', 'my-orders'));
+  $('trade-live-price').nextElementSibling?.remove(); // fake 24h change badge
+  setInterval(() => loadMarket().catch(() => {}), 4000);
+  setTimeout(() => loadMarket().catch(() => {}), 1000);
+});

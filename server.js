@@ -19,7 +19,7 @@ const newCode = () => {
   return `QB-${g()}-${g()}`;
 };
 const checkPassword = (p) => {
-  if (typeof p !== 'string' || p.length < 10 || p.length > 128) throw fail(400, 'Password must be at least 10 characters');
+  if (typeof p !== 'string' || !/^(?=.*[A-Za-z])(?=.*\d).{12,50}$/.test(p)) throw fail(400, 'Password must be 12-50 characters with letters and numbers');
 };
 async function startSession(req, reply, userId) {
   const token = crypto.randomBytes(32).toString('hex');
@@ -141,6 +141,7 @@ async function main() {
       addresses: await addresses(user), config: CONFIG };
   });
 
+  await require('./trade')({ app, db, currentUser });
   await app.listen({ port: 3000, host: '0.0.0.0' });
   require('./worker')({ db, CONFIG, qbtc, log: app.log });
 }
