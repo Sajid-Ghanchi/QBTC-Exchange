@@ -1,0 +1,1688 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>QBTC Exchange</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            neonGreen: '#00f59b',
+            neonBlue: '#0066ff',
+            deepBg: '#020817',
+            outerBg: '#010510',
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    * {
+      -webkit-tap-highlight-color: transparent;
+      box-sizing: border-box;
+    }
+
+    body {
+      background-color: #010510;
+      color: #ffffff;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Mobile App Frame */
+    .app-shell {
+      background-color: #020817;
+      position: relative;
+      overflow: hidden;
+      min-height: 100vh;
+      width: 100%;
+      max-width: 430px;
+      margin: 0 auto;
+    }
+
+    @media (min-width: 480px) {
+      .app-shell {
+        box-shadow: 0 0 60px rgba(0, 102, 255, 0.18), 0 0 1px 1px rgba(45, 115, 255, 0.25);
+      }
+    }
+
+    /* Glassmorphic Card */
+    .glass-card {
+      background: rgba(6, 18, 45, 0.82);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(45, 115, 255, 0.35);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(120, 180, 255, 0.12);
+      border-radius: 20px;
+    }
+
+    /* Dark Input Field */
+    .cyber-input-box {
+      background: rgba(3, 11, 30, 0.88);
+      border: 1px solid rgba(56, 116, 226, 0.45);
+      border-radius: 14px;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .cyber-input-box:focus-within {
+      border-color: #00f59b;
+      box-shadow: 0 0 0 2px rgba(0, 245, 155, 0.18);
+    }
+
+    /* Neon Buttons */
+    .btn-neon-green {
+      background: linear-gradient(90deg, #00e68a 0%, #00f59b 100%);
+      color: #021420;
+      box-shadow: 0 4px 20px rgba(0, 245, 155, 0.35);
+      transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+    }
+    .btn-neon-green:active {
+      transform: scale(0.98);
+      filter: brightness(0.95);
+    }
+
+    .btn-neon-blue {
+      background: linear-gradient(90deg, #0052ff 0%, #0095ff 100%);
+      color: #ffffff;
+      box-shadow: 0 4px 20px rgba(0, 102, 255, 0.4);
+      transition: transform 0.15s ease, filter 0.15s ease;
+    }
+    .btn-neon-blue:active {
+      transform: scale(0.98);
+      filter: brightness(0.95);
+    }
+
+    .btn-cyan-gradient {
+      background: linear-gradient(90deg, #0066ff 0%, #00c6ff 50%, #00f59b 100%);
+      color: #021420;
+      box-shadow: 0 4px 22px rgba(0, 198, 255, 0.38);
+      transition: transform 0.15s ease, filter 0.15s ease;
+    }
+    .btn-cyan-gradient:active {
+      transform: scale(0.98);
+    }
+
+    .btn-neon-red {
+      background: linear-gradient(90deg, #ff3355 0%, #ff5c77 100%);
+      color: #ffffff;
+      box-shadow: 0 4px 20px rgba(255, 51, 85, 0.35);
+    }
+
+    /* Total Balance Card */
+    .balance-card {
+      background: linear-gradient(125deg, #0038ff 0%, #0066ff 42%, #00b894 82%, #00f59b 100%);
+      border: 1px solid rgba(100, 255, 218, 0.45);
+      box-shadow: 0 12px 32px rgba(0, 102, 255, 0.35), inset 0 1px 1px rgba(255, 255, 255, 0.35);
+      border-radius: 22px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* Auth Active Tab */
+    .auth-tab-active {
+      background: linear-gradient(180deg, #0077ff 0%, #0044dd 100%);
+      border-bottom: 2px solid #00f0ff;
+      color: #ffffff;
+      box-shadow: 0 4px 16px rgba(0, 102, 255, 0.45);
+    }
+
+    /* Screen Transitions */
+    .screen {
+      display: none;
+      animation: fadeSlideIn 0.24s ease-out;
+    }
+    .screen.active {
+      display: block;
+    }
+
+    @keyframes fadeSlideIn {
+      from {
+        opacity: 0;
+        transform: translateY(6px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* Floating Bottom Nav */
+    .bottom-nav-bar {
+      background: rgba(5, 16, 40, 0.9);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(45, 115, 255, 0.38);
+      box-shadow: 0 -4px 24px rgba(0, 0, 0, 0.55), 0 0 20px rgba(0, 102, 255, 0.18);
+    }
+
+    .nav-item {
+      position: relative;
+      transition: color 0.2s ease;
+    }
+    .nav-item.active {
+      color: #00f59b;
+    }
+    .nav-item.active::after {
+      content: '';
+      position: absolute;
+      bottom: -8px;
+      left: 16%;
+      right: 16%;
+      height: 3px;
+      border-radius: 99px;
+      background: #00f59b;
+      box-shadow: 0 0 10px #00f59b;
+    }
+
+    /* Hide scrollbars cleanly */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* Toast */
+    #toast-container {
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+  </style>
+  <style>.screen:not(.active){display:none !important}</style>
+</head>
+<body>
+
+  <!-- Main Mobile-First App Shell -->
+  <div class="app-shell flex flex-col justify-between">
+
+    <!-- Background Ambient Neon Light Waves (Top-Right & Bottom) -->
+    <div class="pointer-events-none fixed inset-0 max-w-[430px] mx-auto overflow-hidden z-0">
+      <!-- Top-Right Sweeping Wave -->
+      <svg class="absolute -top-10 -right-12 w-[360px] h-[260px] opacity-80" viewBox="0 0 400 300" fill="none">
+        <defs>
+          <linearGradient id="waveTopGreen" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#00f59b" stop-opacity="0.7" />
+            <stop offset="55%" stop-color="#0066ff" stop-opacity="0.45" />
+            <stop offset="100%" stop-color="#0066ff" stop-opacity="0" />
+          </linearGradient>
+          <linearGradient id="waveTopBlue" x1="1" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#0088ff" stop-opacity="0.75" />
+            <stop offset="100%" stop-color="#00f59b" stop-opacity="0" />
+          </linearGradient>
+        </defs>
+        <path d="M50,-20 C160,60 280,20 420,-30 L420,160 C270,190 150,110 20,150 Z" fill="url(#waveTopBlue)" filter="blur(18px)" />
+        <path d="M90,10 C210,120 310,40 430,20" stroke="url(#waveTopGreen)" stroke-width="5" stroke-linecap="round" filter="blur(2px)" />
+        <path d="M130,65 C250,155 330,90 430,65" stroke="#00f59b" stroke-opacity="0.55" stroke-width="2.5" stroke-linecap="round" filter="blur(1px)" />
+      </svg>
+
+      <!-- Bottom Sweeping Wave (behind Floating Nav) -->
+      <svg class="absolute bottom-0 left-0 w-full h-[140px] opacity-90" viewBox="0 0 430 140" preserveAspectRatio="none" fill="none">
+        <defs>
+          <linearGradient id="waveBottomGrad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#00f59b" stop-opacity="0.65" />
+            <stop offset="50%" stop-color="#0066ff" stop-opacity="0.4" />
+            <stop offset="100%" stop-color="#0088ff" stop-opacity="0.7" />
+          </linearGradient>
+        </defs>
+        <path d="M-10,65 C90,15 190,105 300,75 C360,58 400,30 440,20 L440,150 L-10,150 Z" fill="url(#waveBottomGrad)" filter="blur(14px)" />
+        <path d="M-10,68 C95,20 195,105 305,72 C365,54 405,30 440,22" stroke="url(#waveBottomGrad)" stroke-width="3" />
+      </svg>
+    </div>
+
+    <!-- Reusable SVG Definitions (Gradients) -->
+    <svg width="0" height="0" class="absolute">
+      <defs>
+        <linearGradient id="qbtcGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#00f59b" />
+          <stop offset="55%" stop-color="#00d2ff" />
+          <stop offset="100%" stop-color="#0066ff" />
+        </linearGradient>
+      </defs>
+    </svg>
+
+    <!-- Toast Notification -->
+    <div id="toast-container" class="fixed top-5 left-1/2 -translate-x-1/2 z-50 opacity-0 pointer-events-none transform -translate-y-2 max-w-[380px] w-[90%]">
+      <div id="toast-box" class="flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-[#071a3d]/95 border border-neonGreen/60 shadow-[0_8px_28px_rgba(0,245,155,0.25)] backdrop-blur-md">
+        <span id="toast-icon" class="text-neonGreen shrink-0">
+          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+          </svg>
+        </span>
+        <span id="toast-msg" class="text-sm font-semibold text-white">Copied to clipboard</span>
+      </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- SCREEN 1: AUTH (CREATE ACCOUNT / LOGIN)                   -->
+    <!-- ========================================================= -->
+    <section id="screen-auth" class="screen active relative z-10 px-5 pt-9 pb-10 min-h-screen flex flex-col justify-between">
+      <!-- Top Brand Logo & Glowing Ring -->
+      <div class="flex flex-col items-center mt-2">
+        <div class="relative flex items-center justify-center w-44 h-44">
+          <!-- Soft Radial Ring -->
+          <div class="absolute inset-0 rounded-full border border-cyan-400/25 shadow-[0_0_50px_rgba(0,245,155,0.22),inset_0_0_30px_rgba(0,102,255,0.2)]"></div>
+          <div class="absolute inset-3 rounded-full bg-gradient-to-b from-neonGreen/10 to-neonBlue/10 blur-xl"></div>
+          <!-- Large Hexagonal Q Logo -->
+          <svg class="w-28 h-28 relative z-10 drop-shadow-[0_0_18px_rgba(0,245,155,0.35)]" viewBox="0 0 100 100" fill="none">
+            <path d="M50 8L86 28.5V69.5L73 77L54 65L63 59.5L73 65.5V36L50 22.8L27 36V64L50 77.2L57 73.2L67 79.5L50 90L14 69.5V28.5L50 8Z" fill="url(#qbtcGrad)" />
+            <path d="M46 47L88 73L77 80L36 53L46 47Z" fill="url(#qbtcGrad)" />
+          </svg>
+        </div>
+
+        <div class="text-center -mt-3">
+          <h1 class="text-4xl font-extrabold tracking-tight leading-none">
+            <span class="text-neonGreen">Q</span><span class="text-white">BTC</span>
+          </h1>
+          <p class="text-sm font-medium tracking-[0.42em] text-slate-200 mt-1.5 pl-1.5">Exchange</p>
+        </div>
+      </div>
+
+      <!-- Auth Glassmorphic Card -->
+      <div class="glass-card overflow-hidden mt-6">
+        <!-- Two-Tab Header -->
+        <div class="grid grid-cols-2 border-b border-blue-500/30 bg-[#041029]/70">
+          <button id="tab-create" onclick="switchAuthTab('create')" class="auth-tab-active py-3.5 px-3 flex items-center justify-center gap-2 text-sm font-bold transition-all rounded-tl-[19px]">
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
+            </svg>
+            Create Account
+          </button>
+          <button id="tab-login" onclick="switchAuthTab('login')" class="py-3.5 px-3 flex items-center justify-center gap-2 text-sm font-semibold text-slate-300 hover:text-white transition-all rounded-tr-[19px]">
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" />
+            </svg>
+            Login
+          </button>
+        </div>
+
+        <!-- Form Body -->
+        <div class="p-5 space-y-4">
+          <!-- User ID Field -->
+          <div>
+            <label class="flex items-center gap-2 text-xs font-medium text-slate-300 mb-2">
+              <svg class="w-4 h-4 text-slate-400" fill="currentColor" viewBox="0 0 20 20">
+                <path fill-rule="evenodd" d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z" clip-rule="evenodd" />
+              </svg>
+              <span id="auth-userid-label">Your User ID</span>
+            </label>
+            <div class="cyber-input-box flex items-center justify-between px-4 py-3">
+              <input id="auth-userid-input" type="text" value="USR-849201" readonly class="bg-transparent text-white font-bold text-lg tracking-wide w-full outline-none font-mono" />
+              <button id="auth-copy-id-btn" onclick="copyText(document.getElementById('auth-userid-input').value, 'User ID copied!')" class="text-slate-300 hover:text-neonGreen transition-colors p-1" title="Copy User ID">
+                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Password Field -->
+          <div>
+            <label class="flex items-center gap-2 text-xs font-medium text-slate-300 mb-2">
+              <svg class="w-4 h-4 text-slate-400" fill="currentColor" viewBox="0 0 20 20">
+                <path fill-rule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clip-rule="evenodd" />
+              </svg>
+              <span id="auth-pass-label">Set Password</span>
+            </label>
+            <div class="cyber-input-box flex items-center justify-between px-4 py-3">
+              <input id="auth-pass-input" type="password" value="qbtc2026" placeholder="Enter password" class="bg-transparent text-white font-semibold text-base tracking-widest w-full outline-none" />
+              <button type="button" onclick="togglePasswordVisibility()" class="text-slate-300 hover:text-neonGreen transition-colors p-1" title="Toggle Password">
+                <svg id="eye-icon-off" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
+                </svg>
+                <svg id="eye-icon-on" class="w-5 h-5 hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Primary CTA -->
+          <button id="auth-submit-btn" onclick="handleAuthSubmit()" class="btn-neon-green w-full py-3.5 rounded-full font-extrabold text-[15px] tracking-tight mt-2">
+            Create Account &amp; Generate Wallets
+          </button>
+        </div>
+      </div>
+
+      <!-- Bottom Security Footer -->
+      <div class="mt-6 flex flex-col items-center gap-2.5">
+        <div class="flex items-center justify-center w-full gap-3 px-4">
+          <div class="h-[1px] flex-1 bg-gradient-to-r from-transparent to-neonGreen/70"></div>
+          <div class="text-neonGreen drop-shadow-[0_0_8px_rgba(0,245,155,0.65)]">
+            <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+            </svg>
+          </div>
+          <div class="h-[1px] flex-1 bg-gradient-to-l from-transparent to-neonGreen/70"></div>
+        </div>
+        <p class="text-xs font-semibold tracking-wide text-center">
+          <span class="text-white">No Email. No KYC.</span>
+          <span class="text-neonGreen ml-1">Save your User ID.</span>
+        </p>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- MAIN APP SCREENS WRAPPER (pb-28 for floating nav)         -->
+    <!-- ========================================================= -->
+    <main id="main-app-container" class="hidden relative z-10 flex-1 pb-28">
+
+      <!-- ======================================================= -->
+      <!-- SCREEN 2: HOME                                          -->
+      <!-- ======================================================= -->
+      <section id="screen-home" class="screen px-4 pt-5 space-y-5">
+        <!-- Top Header -->
+        <header class="flex items-center justify-between">
+          <!-- Brand Logo -->
+          <div class="flex items-center gap-2.5">
+            <svg class="w-9 h-9 drop-shadow-[0_0_10px_rgba(0,245,155,0.3)]" viewBox="0 0 100 100" fill="none">
+              <path d="M50 8L86 28.5V69.5L73 77L54 65L63 59.5L73 65.5V36L50 22.8L27 36V64L50 77.2L57 73.2L67 79.5L50 90L14 69.5V28.5L50 8Z" fill="url(#qbtcGrad)" />
+              <path d="M46 47L88 73L77 80L36 53L46 47Z" fill="url(#qbtcGrad)" />
+            </svg>
+            <div>
+              <div class="text-xl font-extrabold leading-none tracking-tight">
+                <span class="text-neonGreen">Q</span><span class="text-white">BTC</span>
+              </div>
+              <div class="text-[9px] font-medium tracking-[0.34em] text-slate-300 mt-0.5">Exchange</div>
+            </div>
+          </div>
+
+          <!-- User ID Pill & Dropdown -->
+          <div class="relative">
+            <button onclick="toggleUserDropdown()" class="flex items-center gap-2 px-3.5 py-2 rounded-full bg-[#061638]/90 border border-blue-500/45 text-xs font-bold text-white shadow-md hover:border-neonGreen/60 transition-colors">
+              <span class="w-5 h-5 rounded-full bg-blue-500/25 flex items-center justify-center text-sky-300">
+                <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20">
+                  <path fill-rule="evenodd" d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z" clip-rule="evenodd" />
+                </svg>
+              </span>
+              <span id="home-user-id" class="font-mono tracking-tight">USR-849201</span>
+              <svg class="w-3.5 h-3.5 text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+              </svg>
+            </button>
+
+            <!-- Dropdown Menu -->
+            <div id="user-dropdown" class="hidden absolute right-0 mt-2 w-48 glass-card p-1.5 z-40 shadow-2xl">
+              <button onclick="copyText(APP_DATA.user.id, 'User ID copied!'); toggleUserDropdown(false);" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-200 hover:bg-blue-500/20 hover:text-white transition-colors">
+                <svg class="w-4 h-4 text-neonGreen" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                </svg>
+                Copy User ID
+              </button>
+              <button onclick="logoutToAuth()" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-rose-300 hover:bg-rose-500/15 hover:text-rose-200 transition-colors">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                </svg>
+                Switch Account / Auth
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <!-- Total Balance Gradient Card -->
+        <div class="balance-card p-5 pt-5 pb-7">
+          <!-- Watermark Q Logo -->
+          <svg class="absolute -right-3 top-2 w-32 h-32 opacity-20 pointer-events-none" viewBox="0 0 100 100" fill="none">
+            <path d="M50 8L86 28.5V69.5L73 77L54 65L63 59.5L73 65.5V36L50 22.8L27 36V64L50 77.2L57 73.2L67 79.5L50 90L14 69.5V28.5L50 8Z" fill="#002b36" />
+            <path d="M46 47L88 73L77 80L36 53L46 47Z" fill="#002b36" />
+          </svg>
+          <!-- Subtle Wave Ribbon -->
+          <svg class="absolute bottom-0 left-0 w-full h-14 opacity-45 pointer-events-none" viewBox="0 0 400 60" preserveAspectRatio="none" fill="none">
+            <path d="M0,38 C90,10 170,58 260,34 C320,18 365,12 400,20 L400,60 L0,60 Z" fill="rgba(0, 255, 170, 0.35)" />
+            <path d="M0,42 C100,14 180,60 270,32 C330,16 370,12 400,18" stroke="rgba(160, 255, 230, 0.75)" stroke-width="2" />
+          </svg>
+
+          <div class="relative z-10">
+            <div class="flex items-center gap-2.5 text-white/95 text-sm font-medium">
+              <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
+              </svg>
+              <span>Total Balance</span>
+            </div>
+            <div class="mt-3 flex items-baseline gap-2">
+              <span id="home-total-balance" class="text-4xl font-extrabold tracking-tight text-white tabular-nums drop-shadow-sm">$1,420.50</span>
+              <span class="text-lg font-extrabold text-neonGreen drop-shadow-sm">USDT</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3 Quick Action Pill Buttons -->
+        <div class="grid grid-cols-3 gap-2.5">
+          <button onclick="navigateTo('deposit')" class="btn-neon-green py-3 px-2 rounded-full flex items-center justify-center gap-1.5 font-extrabold text-xs">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+            </svg>
+            Deposit
+          </button>
+
+          <button onclick="navigateTo('withdraw')" class="btn-neon-blue py-3 px-2 rounded-full flex items-center justify-center gap-1.5 font-bold text-xs">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+            </svg>
+            Withdraw
+          </button>
+
+          <button onclick="navigateTo('trade')" class="py-3 px-2 rounded-full flex items-center justify-center gap-1.5 font-bold text-xs text-white bg-[#061638]/90 border border-blue-500/50 hover:border-neonGreen/60 transition-colors">
+            <svg class="w-4 h-4 text-sky-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.3">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
+            </svg>
+            Trade
+          </button>
+        </div>
+
+        <!-- My Assets Section -->
+        <div class="pt-1">
+          <div class="flex items-center justify-between mb-3">
+            <div class="flex items-center gap-2.5">
+              <span class="w-1 h-5 rounded-full bg-neonGreen shadow-[0_0_8px_#00f59b]"></span>
+              <h2 class="text-lg font-extrabold text-white">My Assets</h2>
+            </div>
+            <button onclick="navigateTo('history')" class="text-xs font-bold text-neonGreen flex items-center gap-0.5 hover:underline">
+              View All
+              <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+          </div>
+
+          <!-- Asset Cards Container (Rendered dynamically from APP_DATA) -->
+          <div id="home-assets-list" class="space-y-3"></div>
+        </div>
+      </section>
+
+      <!-- ======================================================= -->
+      <!-- SCREEN 3: DEPOSIT                                       -->
+      <!-- ======================================================= -->
+      <section id="screen-deposit" class="screen px-4 pt-5 space-y-4">
+        <!-- Header -->
+        <header class="flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <svg class="w-9 h-9" viewBox="0 0 100 100" fill="none">
+              <path d="M50 8L86 28.5V69.5L73 77L54 65L63 59.5L73 65.5V36L50 22.8L27 36V64L50 77.2L57 73.2L67 79.5L50 90L14 69.5V28.5L50 8Z" fill="url(#qbtcGrad)" />
+              <path d="M46 47L88 73L77 80L36 53L46 47Z" fill="url(#qbtcGrad)" />
+            </svg>
+            <div>
+              <div class="text-xl font-extrabold leading-none">
+                <span class="text-neonGreen">Q</span><span class="text-white">BTC</span>
+              </div>
+              <div class="text-[9px] font-medium tracking-[0.34em] text-slate-300 mt-0.5">Exchange</div>
+            </div>
+          </div>
+        </header>
+
+        <!-- Title -->
+        <div>
+          <h1 class="text-2xl font-extrabold text-white">Deposit Funds</h1>
+          <div class="w-12 h-1 rounded-full bg-neonGreen mt-1.5 shadow-[0_0_10px_#00f59b]"></div>
+        </div>
+
+        <!-- Coin Selector Pills -->
+        <div class="grid grid-cols-2 gap-3">
+          <button id="dep-coin-qbtc" onclick="selectDepositCoin('QBTC')" class="py-3 px-4 rounded-full flex items-center justify-center gap-2.5 font-extrabold text-sm transition-all">
+            <span class="w-7 h-7 rounded-full bg-[#021226] flex items-center justify-center p-1">
+              <svg class="w-5 h-5" viewBox="0 0 100 100" fill="none">
+                <path d="M50 8L86 28.5V69.5L73 77L54 65L63 59.5L73 65.5V36L50 22.8L27 36V64L50 77.2L57 73.2L67 79.5L50 90L14 69.5V28.5L50 8Z" fill="url(#qbtcGrad)" />
+                <path d="M46 47L88 73L77 80L36 53L46 47Z" fill="url(#qbtcGrad)" />
+              </svg>
+            </span>
+            QBTC
+          </button>
+
+          <button id="dep-coin-usdt" onclick="selectDepositCoin('USDT')" class="py-3 px-4 rounded-full flex items-center justify-center gap-2.5 font-extrabold text-sm transition-all">
+            <span class="w-7 h-7 rounded-full bg-[#1ba27a] flex items-center justify-center text-white font-bold text-base">₮</span>
+            USDT
+          </button>
+        </div>
+
+        <!-- Network Selector Bar -->
+        <div class="relative">
+          <div class="cyber-input-box px-4 py-3 flex items-center justify-between">
+            <div class="flex items-center gap-2.5 flex-1">
+              <svg class="w-5 h-5 text-sky-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+              </svg>
+              <select id="deposit-network-select" onchange="onDepositNetworkChange()" class="bg-transparent text-white text-sm font-semibold w-full outline-none appearance-none cursor-pointer">
+                <!-- Populated dynamically -->
+              </select>
+            </div>
+            <svg class="w-4 h-4 text-slate-300 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+            </svg>
+          </div>
+        </div>
+
+        <!-- Main QR & Address Card -->
+        <div class="glass-card p-5 flex flex-col items-center">
+          <!-- Crisp White QR Container -->
+          <div class="bg-white p-3.5 rounded-2xl shadow-[0_0_24px_rgba(255,255,255,0.12)]">
+            <svg id="deposit-qr-svg" class="w-40 h-40" viewBox="0 0 29 29" shape-rendering="crispEdges">
+              <!-- Generated via JS -->
+            </svg>
+          </div>
+
+          <p class="text-sm font-semibold text-slate-200 mt-4 mb-2.5">Your Deposit Address</p>
+
+          <!-- Monospace Address Box -->
+          <div class="cyber-input-box w-full px-4 py-3 flex items-center justify-between gap-2">
+            <span id="deposit-address-short" class="font-mono text-sm font-semibold text-white tracking-wider truncate">qbtc1q9x7m4p...8k2v</span>
+            <button onclick="copyDepositAddress()" class="text-slate-300 hover:text-neonGreen transition-colors shrink-0 p-1" title="Copy">
+              <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+              </svg>
+            </button>
+          </div>
+
+          <!-- Electric Blue Copy CTA -->
+          <button onclick="copyDepositAddress()" class="btn-neon-blue w-full py-3.5 rounded-full font-bold text-sm mt-3.5 flex items-center justify-center gap-2">
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+            </svg>
+            Copy Address
+          </button>
+        </div>
+
+        <!-- Info Notice Card -->
+        <div class="glass-card px-4 py-3.5 flex items-center gap-3 rounded-2xl">
+          <div class="w-7 h-7 rounded-full bg-sky-500 flex items-center justify-center text-white font-extrabold text-sm shrink-0 shadow-[0_0_12px_rgba(14,165,233,0.5)]">
+            i
+          </div>
+          <p class="text-xs text-slate-200 leading-relaxed">
+            Minimum 6 confirmations required.<br />
+            Funds auto-credit to your balance.
+          </p>
+        </div>
+      </section>
+
+      <!-- ======================================================= -->
+      <!-- SCREEN 4: TRADE                                         -->
+      <!-- ======================================================= -->
+      <section id="screen-trade" class="screen px-4 pt-5 space-y-3.5">
+        <!-- Header -->
+        <header class="flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <svg class="w-9 h-9" viewBox="0 0 100 100" fill="none">
+              <path d="M50 8L86 28.5V69.5L73 77L54 65L63 59.5L73 65.5V36L50 22.8L27 36V64L50 77.2L57 73.2L67 79.5L50 90L14 69.5V28.5L50 8Z" fill="url(#qbtcGrad)" />
+              <path d="M46 47L88 73L77 80L36 53L46 47Z" fill="url(#qbtcGrad)" />
+            </svg>
+            <div>
+              <div class="text-xl font-extrabold leading-none">
+                <span class="text-neonGreen">Q</span><span class="text-white">BTC</span>
+              </div>
+              <div class="text-[9px] font-medium tracking-[0.34em] text-slate-300 mt-0.5">Exchange</div>
+            </div>
+          </div>
+          <button onclick="showToast('Live chart view coming soon')" class="w-9 h-9 rounded-xl bg-[#07193d]/90 border border-blue-500/45 flex items-center justify-center text-sky-300 hover:border-neonGreen/60 transition-colors">
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+            </svg>
+          </button>
+        </header>
+
+        <!-- Pair & Live Price Row -->
+        <div class="flex items-center justify-between pt-0.5">
+          <div class="flex items-center gap-1.5">
+            <span class="text-xl font-extrabold text-white">QBTC</span>
+            <span class="text-lg font-medium text-slate-400">/ USDT</span>
+            <svg class="w-4 h-4 text-slate-300 ml-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+            </svg>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <span id="trade-live-price" class="text-xl font-extrabold text-neonGreen tabular-nums">$1.45</span>
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-bold text-neonGreen bg-neonGreen/10 border border-neonGreen/50">
+              +6.4% ▲
+            </span>
+          </div>
+        </div>
+
+        <!-- Order Book Card -->
+        <div class="glass-card p-3.5">
+          <div class="grid grid-cols-3 text-[11px] font-bold pb-2 border-b border-blue-500/20">
+            <span class="text-[#ff4d6d]">Sell Orders</span>
+            <span class="text-center text-slate-300">Price (USDT)</span>
+            <span class="text-right text-neonGreen">Buy Orders</span>
+          </div>
+
+          <!-- Order Book Rows (Dynamic) -->
+          <div id="order-book-rows" class="divide-y divide-blue-500/10 my-1"></div>
+
+          <!-- Order Book Totals -->
+          <div class="grid grid-cols-2 pt-2.5 mt-1 border-t border-blue-500/25 text-center relative">
+            <div class="border-r border-blue-500/25">
+              <div class="text-[11px] text-slate-400 font-medium">Total Sell</div>
+              <div id="ob-total-sell" class="text-sm font-extrabold text-[#ff4d6d] tabular-nums">2,122.50</div>
+            </div>
+            <div>
+              <div class="text-[11px] text-slate-400 font-medium">Total Buy</div>
+              <div id="ob-total-buy" class="text-sm font-extrabold text-neonGreen tabular-nums">3,910.00</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Order Entry Card -->
+        <div class="glass-card p-4 space-y-3">
+          <!-- Buy / Sell Toggle -->
+          <div class="grid grid-cols-2 p-1 rounded-full bg-[#030d24] border border-blue-500/35">
+            <button id="trade-side-buy" onclick="setTradeSide('buy')" class="py-2 rounded-full text-sm font-extrabold transition-all btn-neon-green">
+              Buy
+            </button>
+            <button id="trade-side-sell" onclick="setTradeSide('sell')" class="py-2 rounded-full text-sm font-bold text-slate-300 transition-all">
+              Sell
+            </button>
+          </div>
+
+          <!-- Limit / Market Toggle -->
+          <div class="grid grid-cols-2 p-1 rounded-full bg-[#030d24] border border-blue-500/30">
+            <button id="trade-type-limit" onclick="setTradeType('limit')" class="py-1.5 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 btn-neon-blue">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 6l3 1m0 0l-3 9a5.002 5.002 0 006.001 0M6 7l3 9M6 7l6-2m6 2l3-1m-3 1l-3 9a5.002 5.002 0 006.001 0M18 7l3 9m-3-9l-6-2m0-2v2m0 16V5m0 16H9m3 0h3" />
+              </svg>
+              Limit
+            </button>
+            <button id="trade-type-market" onclick="setTradeType('market')" class="py-1.5 rounded-full text-xs font-bold text-slate-300 flex items-center justify-center gap-1.5">
+              <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                <path fill-rule="evenodd" d="M11.3 1.046A1 1 0 0112 2v5h4a1 1 0 01.82 1.573l-7 10A1 1 0 018 18v-5H4a1 1 0 01-.82-1.573l7-10a1 1 0 011.12-.38z" clip-rule="evenodd" />
+              </svg>
+              Market
+            </button>
+          </div>
+
+          <!-- Price Input -->
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">Price (USDT)</label>
+            <div id="trade-price-wrapper" class="cyber-input-box flex items-center justify-between px-3.5 py-2.5">
+              <input id="trade-price-input" type="number" step="0.01" value="1.45" class="bg-transparent text-white font-bold text-base tabular-nums w-full outline-none" />
+              <div class="flex items-center gap-3 text-slate-200">
+                <button onclick="stepTradeInput('trade-price-input', -0.01, 2)" class="w-6 h-6 flex items-center justify-center text-lg font-bold hover:text-neonGreen">−</button>
+                <button onclick="stepTradeInput('trade-price-input', 0.01, 2)" class="w-6 h-6 flex items-center justify-center text-lg font-bold hover:text-neonGreen">+</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Amount Input -->
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">Amount (QBTC)</label>
+            <div class="cyber-input-box flex items-center justify-between px-3.5 py-2.5">
+              <input id="trade-amount-input" type="number" step="1" value="100" class="bg-transparent text-white font-bold text-base tabular-nums w-full outline-none" />
+              <div class="flex items-center gap-3 text-slate-200">
+                <button onclick="stepTradeInput('trade-amount-input', -10, 0)" class="w-6 h-6 flex items-center justify-center text-lg font-bold hover:text-neonGreen">−</button>
+                <button onclick="stepTradeInput('trade-amount-input', 10, 0)" class="w-6 h-6 flex items-center justify-center text-lg font-bold hover:text-neonGreen">+</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Available Balance Row -->
+          <div class="flex items-center justify-between text-xs pt-0.5">
+            <div>
+              <span class="text-slate-400">Available: </span>
+              <span id="trade-avail-usdt" class="font-bold text-neonGreen tabular-nums">768.00 USDT</span>
+            </div>
+            <div class="h-3.5 w-[1px] bg-blue-500/35"></div>
+            <div id="trade-avail-qbtc" class="font-bold text-white tabular-nums">450.00 QBTC</div>
+          </div>
+
+          <!-- Submit Trade CTA -->
+          <button id="trade-submit-btn" onclick="submitTradeOrder()" class="btn-neon-green w-full py-3.5 rounded-full font-extrabold text-base">
+            Buy QBTC
+          </button>
+        </div>
+      </section>
+
+      <!-- ======================================================= -->
+      <!-- SCREEN 5: WITHDRAW                                      -->
+      <!-- ======================================================= -->
+      <section id="screen-withdraw" class="screen px-4 pt-5 space-y-4">
+        <!-- Header -->
+        <header class="flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <svg class="w-9 h-9" viewBox="0 0 100 100" fill="none">
+              <path d="M50 8L86 28.5V69.5L73 77L54 65L63 59.5L73 65.5V36L50 22.8L27 36V64L50 77.2L57 73.2L67 79.5L50 90L14 69.5V28.5L50 8Z" fill="url(#qbtcGrad)" />
+              <path d="M46 47L88 73L77 80L36 53L46 47Z" fill="url(#qbtcGrad)" />
+            </svg>
+            <div>
+              <div class="text-xl font-extrabold leading-none">
+                <span class="text-neonGreen">Q</span><span class="text-white">BTC</span>
+              </div>
+              <div class="text-[9px] font-medium tracking-[0.34em] text-slate-300 mt-0.5">Exchange</div>
+            </div>
+          </div>
+          <button onclick="navigateTo('history')" class="w-9 h-9 rounded-xl bg-[#07193d]/90 border border-blue-500/45 flex items-center justify-center text-sky-300">
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+            </svg>
+          </button>
+        </header>
+
+        <!-- Title -->
+        <div>
+          <h1 class="text-2xl font-extrabold text-white">Withdraw Funds</h1>
+          <div class="w-12 h-1 rounded-full bg-neonGreen mt-1.5 shadow-[0_0_10px_#00f59b]"></div>
+        </div>
+
+        <!-- Coin Selector Pills -->
+        <div class="grid grid-cols-2 gap-3">
+          <button id="wd-coin-qbtc" onclick="selectWithdrawCoin('QBTC')" class="py-3 px-4 rounded-full flex items-center justify-center gap-2.5 font-extrabold text-sm transition-all">
+            <span class="w-7 h-7 rounded-full bg-[#021226] flex items-center justify-center p-1">
+              <svg class="w-5 h-5" viewBox="0 0 100 100" fill="none">
+                <path d="M50 8L86 28.5V69.5L73 77L54 65L63 59.5L73 65.5V36L50 22.8L27 36V64L50 77.2L57 73.2L67 79.5L50 90L14 69.5V28.5L50 8Z" fill="url(#qbtcGrad)" />
+                <path d="M46 47L88 73L77 80L36 53L46 47Z" fill="url(#qbtcGrad)" />
+              </svg>
+            </span>
+            QBTC
+          </button>
+
+          <button id="wd-coin-usdt" onclick="selectWithdrawCoin('USDT')" class="py-3 px-4 rounded-full flex items-center justify-center gap-2.5 font-extrabold text-sm transition-all">
+            <span class="w-7 h-7 rounded-full bg-[#1ba27a] flex items-center justify-center text-white font-bold text-base">₮</span>
+            USDT
+          </button>
+        </div>
+
+        <!-- Network Selector Pills -->
+        <div class="grid grid-cols-2 gap-3">
+          <button id="wd-net-bep20" onclick="selectWithdrawNetwork('BEP20')" class="py-2.5 px-4 rounded-full flex items-center justify-center gap-2 font-extrabold text-sm transition-all">
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+            </svg>
+            BEP20
+          </button>
+
+          <button id="wd-net-polygon" onclick="selectWithdrawNetwork('Polygon')" class="py-2.5 px-4 rounded-full flex items-center justify-center gap-2 font-bold text-sm transition-all">
+            <svg class="w-5 h-5 text-purple-400" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M16.5 7.5L13 5.5L9.5 7.5V11.5L13 13.5L16.5 11.5V7.5ZM7.5 12.5L4 14.5V18.5L7.5 20.5L11 18.5V14.5L7.5 12.5Z" />
+            </svg>
+            Polygon
+          </button>
+        </div>
+
+        <!-- Recipient Wallet Address -->
+        <div>
+          <label class="block text-xs font-semibold text-slate-200 mb-2">Recipient Wallet Address</label>
+          <div class="cyber-input-box flex items-center justify-between px-4 py-3">
+            <input id="wd-address-input" type="text" placeholder="Enter wallet address" class="bg-transparent text-white text-sm font-medium w-full outline-none placeholder-slate-400" />
+            <button onclick="simulateQrScan()" class="text-slate-300 hover:text-neonGreen transition-colors p-1 shrink-0" title="Scan QR">
+              <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 7V5a1 1 0 011-1h2m10 0h2a1 1 0 011 1v2m0 10v2a1 1 0 01-1 1h-2M7 20H5a1 1 0 01-1-1v-2M4 12h16" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Amount Input -->
+        <div>
+          <label class="block text-xs font-semibold text-slate-200 mb-2">Amount</label>
+          <div class="cyber-input-box flex items-center justify-between px-4 py-2.5">
+            <input id="wd-amount-input" type="number" value="100" oninput="updateWithdrawSummary()" class="bg-transparent text-white text-lg font-bold tabular-nums w-full outline-none" />
+            <button onclick="setWithdrawMax()" class="btn-neon-blue px-4 py-1.5 rounded-xl text-xs font-extrabold tracking-wide shrink-0">
+              MAX
+            </button>
+          </div>
+          <p class="text-xs mt-2">
+            <span class="text-slate-400">Available: </span>
+            <span id="wd-available-text" class="font-bold text-neonGreen tabular-nums">768.00 USDT</span>
+          </p>
+        </div>
+
+        <!-- Fee Breakdown Card -->
+        <div class="glass-card p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2.5 text-sm text-slate-200 font-medium">
+              <svg class="w-5 h-5 text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              <span>Network Fee:</span>
+            </div>
+            <span id="wd-fee-text" class="text-sm font-bold text-white tabular-nums">0.05 USDT</span>
+          </div>
+
+          <div class="h-[1px] bg-blue-500/25"></div>
+
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2.5 text-sm text-slate-200 font-medium">
+              <svg class="w-5 h-5 text-sky-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
+              </svg>
+              <span>You Receive:</span>
+            </div>
+            <span id="wd-receive-text" class="text-lg font-extrabold text-neonGreen tabular-nums">99.95 USDT</span>
+          </div>
+        </div>
+
+        <!-- Confirm Withdrawal CTA -->
+        <button onclick="submitWithdrawal()" class="btn-cyan-gradient w-full py-3.5 rounded-full font-extrabold text-base">
+          Confirm Withdrawal
+        </button>
+      </section>
+
+      <!-- ======================================================= -->
+      <!-- SCREEN 6: HISTORY                                       -->
+      <!-- ======================================================= -->
+      <section id="screen-history" class="screen px-4 pt-5 space-y-4">
+        <!-- Header -->
+        <header class="flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <svg class="w-9 h-9" viewBox="0 0 100 100" fill="none">
+              <path d="M50 8L86 28.5V69.5L73 77L54 65L63 59.5L73 65.5V36L50 22.8L27 36V64L50 77.2L57 73.2L67 79.5L50 90L14 69.5V28.5L50 8Z" fill="url(#qbtcGrad)" />
+              <path d="M46 47L88 73L77 80L36 53L46 47Z" fill="url(#qbtcGrad)" />
+            </svg>
+            <div>
+              <div class="text-xl font-extrabold leading-none">
+                <span class="text-neonGreen">Q</span><span class="text-white">BTC</span>
+              </div>
+              <div class="text-[9px] font-medium tracking-[0.34em] text-slate-300 mt-0.5">Exchange</div>
+            </div>
+          </div>
+          <button onclick="navigateTo('trade')" class="w-9 h-9 rounded-xl bg-[#07193d]/90 border border-blue-500/45 flex items-center justify-center text-sky-300">
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+            </svg>
+          </button>
+        </header>
+
+        <!-- Title -->
+        <div>
+          <h1 class="text-2xl font-extrabold text-white">History</h1>
+          <div class="w-12 h-1 rounded-full bg-neonGreen mt-1.5 shadow-[0_0_10px_#00f59b]"></div>
+        </div>
+
+        <!-- Filter Pills -->
+        <div class="grid grid-cols-4 gap-2">
+          <button id="hist-filter-all" onclick="setHistoryFilter('all')" class="py-2 rounded-full text-xs font-bold transition-all btn-neon-blue">All</button>
+          <button id="hist-filter-deposit" onclick="setHistoryFilter('deposit')" class="py-2 rounded-full text-xs font-semibold text-slate-300 bg-[#061638]/85 border border-blue-500/35 transition-all">Deposits</button>
+          <button id="hist-filter-withdraw" onclick="setHistoryFilter('withdraw')" class="py-2 rounded-full text-xs font-semibold text-slate-300 bg-[#061638]/85 border border-blue-500/35 transition-all">Withdrawals</button>
+          <button id="hist-filter-trade" onclick="setHistoryFilter('trade')" class="py-2 rounded-full text-xs font-semibold text-slate-300 bg-[#061638]/85 border border-blue-500/35 transition-all">Trades</button>
+        </div>
+
+        <!-- Transaction List (Rendered dynamically from APP_DATA) -->
+        <div id="history-list" class="space-y-3"></div>
+      </section>
+    </main>
+
+    <!-- ========================================================= -->
+    <!-- SHARED FLOATING BOTTOM NAVIGATION BAR                     -->
+    <!-- ========================================================= -->
+    <nav id="bottom-nav" class="hidden fixed bottom-3 left-1/2 -translate-x-1/2 w-[calc(100%-24px)] max-w-[406px] z-40">
+      <div class="bottom-nav-bar rounded-2xl px-1 py-2.5 grid grid-cols-5 items-center">
+        <!-- Home -->
+        <button id="nav-home" onclick="navigateTo('home')" class="nav-item active flex flex-col items-center gap-1 text-slate-300 border-r border-blue-500/20">
+          <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
+            <path d="M10.707 2.293a1 1 0 00-1.414 0l-7 7a1 1 0 001.414 1.414L4 10.414V17a1 1 0 001 1h2a1 1 0 001-1v-2a1 1 0 011-1h2a1 1 0 011 1v2a1 1 0 001 1h2a1 1 0 001-1v-6.586l.293.293a1 1 0 001.414-1.414l-7-7z" />
+          </svg>
+          <span class="text-[10px] font-bold">Home</span>
+        </button>
+
+        <!-- Deposit -->
+        <button id="nav-deposit" onclick="navigateTo('deposit')" class="nav-item flex flex-col items-center gap-1 text-slate-300 border-r border-blue-500/20">
+          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          <span class="text-[10px] font-bold">Deposit</span>
+        </button>
+
+        <!-- Trade -->
+        <button id="nav-trade" onclick="navigateTo('trade')" class="nav-item flex flex-col items-center gap-1 text-slate-300 border-r border-blue-500/20">
+          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+          </svg>
+          <span class="text-[10px] font-bold">Trade</span>
+        </button>
+
+        <!-- Withdraw -->
+        <button id="nav-withdraw" onclick="navigateTo('withdraw')" class="nav-item flex flex-col items-center gap-1 text-slate-300 border-r border-blue-500/20">
+          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+          </svg>
+          <span class="text-[10px] font-bold">Withdraw</span>
+        </button>
+
+        <!-- History -->
+        <button id="nav-history" onclick="navigateTo('history')" class="nav-item flex flex-col items-center gap-1 text-slate-300">
+          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <span class="text-[10px] font-bold">History</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- CENTRALIZED STATE & APPLICATION LOGIC                     -->
+  <!-- ========================================================= -->
+  <script>
+    /**
+     * APP_DATA: Centralized state object.
+     * Replace these mock values with backend API fetch() calls when integrating your server.
+     */
+    const APP_DATA = {
+      user: {
+        id: 'USR-849201',
+        isAuthenticated: false
+      },
+      market: {
+        pair: 'QBTC / USDT',
+        price: 1.45,
+        change24h: '+6.4%'
+      },
+      balances: {
+        totalUsd: 1420.50,
+        assets: [
+          {
+            symbol: 'QBTC',
+            name: 'Quantum Bitcoin',
+            amount: 450.00,
+            usdValue: 652.50
+          },
+          {
+            symbol: 'USDT',
+            name: 'Tether USD',
+            amount: 768.00,
+            usdValue: 768.00
+          }
+        ]
+      },
+      deposit: {
+        selectedCoin: 'QBTC',
+        configs: {
+          QBTC: {
+            networks: ['Network: QBTC Mainnet / BEP20', 'Network: QBTC Native Chain'],
+            addressFull: 'qbtc1q9x7m4p8r2t5v6w3y0z9a4c8e1f7g2h8k2v',
+            addressShort: 'qbtc1q9x7m4p...8k2v'
+          },
+          USDT: {
+            networks: ['Network: BEP20 (BSC)', 'Network: Polygon (MATIC)', 'Network: TRC20 (Tron)'],
+            addressFull: '0x71C7656EC7ab88b098defB751B7401B5f6d8976F',
+            addressShort: '0x71C7656E...8976F'
+          }
+        }
+      },
+      orderBook: {
+        sells: [
+          { amount: 248.50, price: 1.48, depth: 36 },
+          { amount: 312.00, price: 1.47, depth: 48 },
+          { amount: 570.00, price: 1.46, depth: 66 },
+          { amount: 820.00, price: 1.45, depth: 82 },
+          { amount: 1120.00, price: 1.44, depth: 68 }
+        ],
+        buys: [
+          { price: 1.43, amount: 410.00, depth: 46 },
+          { price: 1.42, amount: 620.00, depth: 62 },
+          { price: 1.41, amount: 750.00, depth: 72 },
+          { price: 1.40, amount: 930.00, depth: 84 },
+          { price: 1.39, amount: 1200.00, depth: 94 }
+        ],
+        totalSell: 2122.50,
+        totalBuy: 3910.00
+      },
+      withdraw: {
+        selectedCoin: 'USDT',
+        selectedNetwork: 'BEP20',
+        fees: {
+          USDT: { BEP20: 0.05, Polygon: 0.02 },
+          QBTC: { BEP20: 0.10, Polygon: 0.08 }
+        }
+      },
+      history: [
+        {
+          id: 'tx1',
+          type: 'deposit',
+          title: 'Deposit QBTC',
+          amountText: '+150.00 QBTC',
+          amountColor: 'text-neonGreen',
+          txHash: 'tx: 8a9f...3c1d',
+          status: 'Completed',
+          date: 'Sep 28, 2025 • 19:48'
+        },
+        {
+          id: 'tx2',
+          type: 'trade',
+          title: 'Buy QBTC',
+          amountText: '+50.00 QBTC',
+          subAmountText: '@ 1.45 USDT',
+          amountColor: 'text-white',
+          txHash: 'tx: f7e2...9b4a',
+          status: 'Filled',
+          date: 'Sep 28, 2025 • 19:42'
+        },
+        {
+          id: 'tx3',
+          type: 'withdraw',
+          title: 'Withdraw USDT (BEP20)',
+          amountText: '-100.00 USDT',
+          amountColor: 'text-white',
+          txHash: 'tx: c3d1...7e9f',
+          status: 'Pending',
+          date: 'Sep 28, 2025 • 19:40'
+        },
+        {
+          id: 'tx4',
+          type: 'deposit',
+          title: 'Deposit USDT',
+          amountText: '+500.00 USDT',
+          amountColor: 'text-neonGreen',
+          txHash: 'tx: 9f6b...2d7e',
+          status: 'Completed',
+          date: 'Sep 28, 2025 • 19:35'
+        }
+      ]
+    };
+
+    // UI State
+    let authMode = 'create'; // 'create' | 'login'
+    let tradeSide = 'buy';   // 'buy' | 'sell'
+    let tradeType = 'limit'; // 'limit' | 'market'
+    let historyFilter = 'all';
+    let toastTimer = null;
+
+    /* ========================================================= */
+    /* TOAST & CLIPBOARD UTILITIES                               */
+    /* ========================================================= */
+    function showToast(message, isError = false) {
+      const container = document.getElementById('toast-container');
+      const box = document.getElementById('toast-box');
+      const msgEl = document.getElementById('toast-msg');
+      const iconEl = document.getElementById('toast-icon');
+
+      msgEl.textContent = message;
+      if (isError) {
+        box.className = 'flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-[#2a0a18]/95 border border-rose-500/70 shadow-[0_8px_28px_rgba(244,63,94,0.3)] backdrop-blur-md';
+        iconEl.className = 'text-rose-400 shrink-0';
+        iconEl.innerHTML = `<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>`;
+      } else {
+        box.className = 'flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-[#071a3d]/95 border border-neonGreen/60 shadow-[0_8px_28px_rgba(0,245,155,0.25)] backdrop-blur-md';
+        iconEl.className = 'text-neonGreen shrink-0';
+        iconEl.innerHTML = `<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>`;
+      }
+
+      container.classList.remove('opacity-0', '-translate-y-2');
+      container.classList.add('opacity-100', 'translate-y-0');
+
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        container.classList.remove('opacity-100', 'translate-y-0');
+        container.classList.add('opacity-0', '-translate-y-2');
+      }, 2400);
+    }
+
+    function copyText(text, successMsg = 'Copied to clipboard!') {
+      try {
+        const temp = document.createElement('textarea');
+        temp.value = text;
+        temp.style.position = 'fixed';
+        temp.style.opacity = '0';
+        document.body.appendChild(temp);
+        temp.select();
+        document.execCommand('copy');
+        document.body.removeChild(temp);
+        showToast(successMsg);
+      } catch (err) {
+        showToast('Unable to copy text', true);
+      }
+    }
+
+    /* ========================================================= */
+    /* AUTH SCREEN LOGIC                                         */
+    /* ========================================================= */
+    function switchAuthTab(mode) {
+      authMode = mode;
+      const tabCreate = document.getElementById('tab-create');
+      const tabLogin = document.getElementById('tab-login');
+      const idLabel = document.getElementById('auth-userid-label');
+      const idInput = document.getElementById('auth-userid-input');
+      const copyBtn = document.getElementById('auth-copy-id-btn');
+      const passLabel = document.getElementById('auth-pass-label');
+      const submitBtn = document.getElementById('auth-submit-btn');
+
+      if (mode === 'create') {
+        tabCreate.className = 'auth-tab-active py-3.5 px-3 flex items-center justify-center gap-2 text-sm font-bold transition-all rounded-tl-[19px]';
+        tabLogin.className = 'py-3.5 px-3 flex items-center justify-center gap-2 text-sm font-semibold text-slate-300 hover:text-white transition-all rounded-tr-[19px]';
+        idLabel.textContent = 'Your User ID';
+        idInput.value = APP_DATA.user.id;
+        idInput.readOnly = true;
+        copyBtn.classList.remove('hidden');
+        passLabel.textContent = 'Set Password';
+        submitBtn.textContent = 'Create Account & Generate Wallets';
+      } else {
+        tabLogin.className = 'auth-tab-active py-3.5 px-3 flex items-center justify-center gap-2 text-sm font-bold transition-all rounded-tr-[19px]';
+        tabCreate.className = 'py-3.5 px-3 flex items-center justify-center gap-2 text-sm font-semibold text-slate-300 hover:text-white transition-all rounded-tl-[19px]';
+        idLabel.textContent = 'Enter User ID';
+        idInput.readOnly = false;
+        copyBtn.classList.add('hidden');
+        passLabel.textContent = 'Password';
+        submitBtn.textContent = 'Login to Account';
+      }
+    }
+
+    function togglePasswordVisibility() {
+      const input = document.getElementById('auth-pass-input');
+      const iconOff = document.getElementById('eye-icon-off');
+      const iconOn = document.getElementById('eye-icon-on');
+      if (input.type === 'password') {
+        input.type = 'text';
+        iconOff.classList.add('hidden');
+        iconOn.classList.remove('hidden');
+      } else {
+        input.type = 'password';
+        iconOff.classList.remove('hidden');
+        iconOn.classList.add('hidden');
+      }
+    }
+
+    function handleAuthSubmit() {
+      const idVal = document.getElementById('auth-userid-input').value.trim();
+      const passVal = document.getElementById('auth-pass-input').value.trim();
+
+      if (!idVal || !passVal) {
+        showToast('Please enter User ID and Password', true);
+        return;
+      }
+
+      APP_DATA.user.id = idVal;
+      APP_DATA.user.isAuthenticated = true;
+
+      document.getElementById('screen-auth').classList.remove('active');
+      document.getElementById('main-app-container').classList.remove('hidden');
+      document.getElementById('bottom-nav').classList.remove('hidden');
+
+      renderAll();
+      navigateTo('home');
+      showToast(authMode === 'create' ? 'Wallets generated! Welcome to QBTC.' : 'Logged in successfully!');
+    }
+
+    function logoutToAuth() {
+      toggleUserDropdown(false);
+      APP_DATA.user.isAuthenticated = false;
+      document.getElementById('main-app-container').classList.add('hidden');
+      document.getElementById('bottom-nav').classList.add('hidden');
+      document.getElementById('screen-auth').classList.add('active');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    /* ========================================================= */
+    /* NAVIGATION                                                */
+    /* ========================================================= */
+    function navigateTo(screenName) {
+      const screens = ['home', 'deposit', 'trade', 'withdraw', 'history'];
+      screens.forEach((name) => {
+        const el = document.getElementById(`screen-${name}`);
+        const navBtn = document.getElementById(`nav-${name}`);
+        if (name === screenName) {
+          el.classList.add('active');
+          navBtn.classList.add('active');
+        } else {
+          el.classList.remove('active');
+          navBtn.classList.remove('active');
+        }
+      });
+      toggleUserDropdown(false);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function toggleUserDropdown(forceState) {
+      const dd = document.getElementById('user-dropdown');
+      if (typeof forceState === 'boolean') {
+        dd.classList.toggle('hidden', !forceState);
+      } else {
+        dd.classList.toggle('hidden');
+      }
+    }
+
+    /* ========================================================= */
+    /* RENDER: HOME                                              */
+    /* ========================================================= */
+    function renderHome() {
+      document.getElementById('home-user-id').textContent = APP_DATA.user.id;
+      document.getElementById('home-total-balance').textContent =
+        '$' + APP_DATA.balances.totalUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+      const container = document.getElementById('home-assets-list');
+      container.innerHTML = APP_DATA.balances.assets.map((asset) => {
+        const isQbtc = asset.symbol === 'QBTC';
+        const iconHtml = isQbtc
+          ? `<div class="w-12 h-12 rounded-full bg-[#021226] border-2 border-neonGreen/70 shadow-[0_0_12px_rgba(0,245,155,0.3)] flex items-center justify-center p-2 shrink-0">
+               <svg class="w-full h-full" viewBox="0 0 100 100" fill="none">
+                 <path d="M50 8L86 28.5V69.5L73 77L54 65L63 59.5L73 65.5V36L50 22.8L27 36V64L50 77.2L57 73.2L67 79.5L50 90L14 69.5V28.5L50 8Z" fill="url(#qbtcGrad)" />
+                 <path d="M46 47L88 73L77 80L36 53L46 47Z" fill="url(#qbtcGrad)" />
+               </svg>
+             </div>`
+          : `<div class="w-12 h-12 rounded-full bg-[#1ba27a] flex items-center justify-center text-white font-extrabold text-2xl shrink-0 shadow-[0_0_12px_rgba(27,162,122,0.4)]">₮</div>`;
+
+        return `
+          <div onclick="navigateTo('trade')" class="glass-card p-4 flex items-center justify-between cursor-pointer hover:border-neonGreen/50 transition-colors">
+            <div class="flex items-center gap-3.5">
+              ${iconHtml}
+              <div>
+                <div class="text-base font-extrabold text-white">${asset.symbol}</div>
+                ${isQbtc ? `<div class="text-xs text-slate-400 font-medium">${asset.name}</div>` : ''}
+              </div>
+            </div>
+
+            <div class="h-9 w-[1px] bg-blue-500/30 mx-2"></div>
+
+            <div class="text-right tabular-nums">
+              <div class="text-base font-extrabold text-white">${asset.amount.toFixed(2)} <span class="text-sm font-bold text-slate-200">${asset.symbol}</span></div>
+              ${isQbtc ? `<div class="text-xs font-bold text-neonGreen mt-0.5">$${asset.usdValue.toFixed(2)}</div>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    /* ========================================================= */
+    /* RENDER & LOGIC: DEPOSIT                                   */
+    /* ========================================================= */
+    function selectDepositCoin(coin) {
+      APP_DATA.deposit.selectedCoin = coin;
+      renderDeposit();
+    }
+
+    function onDepositNetworkChange() {
+      const sel = document.getElementById('deposit-network-select');
+      generateQrSvg(APP_DATA.deposit.selectedCoin + ':' + sel.value);
+    }
+
+    function renderDeposit() {
+      const coin = APP_DATA.deposit.selectedCoin;
+      const cfg = APP_DATA.deposit.configs[coin];
+
+      const btnQbtc = document.getElementById('dep-coin-qbtc');
+      const btnUsdt = document.getElementById('dep-coin-usdt');
+
+      const activeClass = 'py-3 px-4 rounded-full flex items-center justify-center gap-2.5 font-extrabold text-sm transition-all btn-neon-green';
+      const inactiveClass = 'py-3 px-4 rounded-full flex items-center justify-center gap-2.5 font-bold text-sm transition-all bg-[#061638]/85 border border-blue-500/45 text-white';
+
+      btnQbtc.className = coin === 'QBTC' ? activeClass : inactiveClass;
+      btnUsdt.className = coin === 'USDT' ? activeClass : inactiveClass;
+
+      const select = document.getElementById('deposit-network-select');
+      select.innerHTML = cfg.networks.map((n) => `<option value="${n}" class="bg-[#041029] text-white">${n}</option>`).join('');
+
+      document.getElementById('deposit-address-short').textContent = cfg.addressShort;
+      generateQrSvg(cfg.addressFull);
+    }
+
+    function copyDepositAddress() {
+      const cfg = APP_DATA.deposit.configs[APP_DATA.deposit.selectedCoin];
+      copyText(cfg.addressFull, `${APP_DATA.deposit.selectedCoin} deposit address copied!`);
+    }
+
+    // Deterministic crisp SVG QR pattern generator
+    function generateQrSvg(seedStr) {
+      const svg = document.getElementById('deposit-qr-svg');
+      const size = 29;
+      let hash = 0;
+      for (let i = 0; i < seedStr.length; i++) {
+        hash = ((hash << 5) - hash) + seedStr.charCodeAt(i);
+        hash |= 0;
+      }
+
+      let rects = `<rect width="29" height="29" fill="#ffffff"/>`;
+
+      const drawFinder = (ox, oy) => {
+        rects += `<rect x="${ox}" y="${oy}" width="7" height="7" fill="#000"/>`;
+        rects += `<rect x="${ox + 1}" y="${oy + 1}" width="5" height="5" fill="#fff"/>`;
+        rects += `<rect x="${ox + 2}" y="${oy + 2}" width="3" height="3" fill="#000"/>`;
+      };
+
+      drawFinder(1, 1);
+      drawFinder(21, 1);
+      drawFinder(1, 21);
+
+      for (let y = 1; y < size - 1; y++) {
+        for (let x = 1; x < size - 1; x++) {
+          const inTopLeft = x < 9 && y < 9;
+          const inTopRight = x > 19 && y < 9;
+          const inBotLeft = x < 9 && y > 19;
+          if (inTopLeft || inTopRight || inBotLeft) continue;
+
+          const val = Math.abs(Math.sin(x * 12.9898 + y * 78.233 + hash) * 43758.5453);
+          if ((val - Math.floor(val)) > 0.48) {
+            rects += `<rect x="${x}" y="${y}" width="1" height="1" fill="#000"/>`;
+          }
+        }
+      }
+      svg.innerHTML = rects;
+    }
+
+    /* ========================================================= */
+    /* RENDER & LOGIC: TRADE                                     */
+    /* ========================================================= */
+    function renderOrderBook() {
+      const container = document.getElementById('order-book-rows');
+      const { sells, buys, totalSell, totalBuy } = APP_DATA.orderBook;
+
+      let html = '';
+      for (let i = 0; i < 5; i++) {
+        const s = sells[i];
+        const b = buys[i];
+        html += `
+          <div class="grid grid-cols-2 text-xs font-bold tabular-nums py-1.5 gap-2">
+            <!-- Sell Side -->
+            <div onclick="fillTradePrice(${s.price})" class="relative flex items-center justify-between px-1.5 py-0.5 rounded cursor-pointer overflow-hidden hover:bg-rose-500/15">
+              <div class="absolute left-0 top-0 bottom-0 bg-[#ff3b5c]/25 rounded-r" style="width:${s.depth}%"></div>
+              <span class="relative z-10 text-[#ff6b81]">${s.amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}</span>
+              <span class="relative z-10 text-[#ff4d6d]">${s.price.toFixed(2)}</span>
+            </div>
+
+            <!-- Buy Side -->
+            <div onclick="fillTradePrice(${b.price})" class="relative flex items-center justify-between px-1.5 py-0.5 rounded cursor-pointer overflow-hidden hover:bg-emerald-500/15">
+              <div class="absolute right-0 top-0 bottom-0 bg-neonGreen/25 rounded-l" style="width:${b.depth}%"></div>
+              <span class="relative z-10 text-neonGreen">${b.price.toFixed(2)}</span>
+              <span class="relative z-10 text-slate-100">${b.amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}</span>
+            </div>
+          </div>
+        `;
+      }
+      container.innerHTML = html;
+
+      document.getElementById('ob-total-sell').textContent = totalSell.toLocaleString('en-US', { minimumFractionDigits: 2 });
+      document.getElementById('ob-total-buy').textContent = totalBuy.toLocaleString('en-US', { minimumFractionDigits: 2 });
+
+      const usdtBal = APP_DATA.balances.assets.find(a => a.symbol === 'USDT').amount;
+      const qbtcBal = APP_DATA.balances.assets.find(a => a.symbol === 'QBTC').amount;
+      document.getElementById('trade-avail-usdt').textContent = `${usdtBal.toFixed(2)} USDT`;
+      document.getElementById('trade-avail-qbtc').textContent = `${qbtcBal.toFixed(2)} QBTC`;
+    }
+
+    function fillTradePrice(price) {
+      if (tradeType === 'limit') {
+        document.getElementById('trade-price-input').value = price.toFixed(2);
+        showToast(`Price set to ${price.toFixed(2)} USDT`);
+      }
+    }
+
+    function setTradeSide(side) {
+      tradeSide = side;
+      const buyBtn = document.getElementById('trade-side-buy');
+      const sellBtn = document.getElementById('trade-side-sell');
+      const submitBtn = document.getElementById('trade-submit-btn');
+
+      if (side === 'buy') {
+        buyBtn.className = 'py-2 rounded-full text-sm font-extrabold transition-all btn-neon-green';
+        sellBtn.className = 'py-2 rounded-full text-sm font-bold text-slate-300 transition-all';
+        submitBtn.className = 'btn-neon-green w-full py-3.5 rounded-full font-extrabold text-base';
+        submitBtn.textContent = 'Buy QBTC';
+      } else {
+        sellBtn.className = 'py-2 rounded-full text-sm font-extrabold transition-all btn-neon-red';
+        buyBtn.className = 'py-2 rounded-full text-sm font-bold text-slate-300 transition-all';
+        submitBtn.className = 'btn-neon-red w-full py-3.5 rounded-full font-extrabold text-base';
+        submitBtn.textContent = 'Sell QBTC';
+      }
+    }
+
+    function setTradeType(type) {
+      tradeType = type;
+      const limitBtn = document.getElementById('trade-type-limit');
+      const marketBtn = document.getElementById('trade-type-market');
+      const priceInput = document.getElementById('trade-price-input');
+      const priceWrap = document.getElementById('trade-price-wrapper');
+
+      if (type === 'limit') {
+        limitBtn.className = 'py-1.5 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 btn-neon-blue';
+        marketBtn.className = 'py-1.5 rounded-full text-xs font-bold text-slate-300 flex items-center justify-center gap-1.5';
+        priceInput.disabled = false;
+        priceInput.value = APP_DATA.market.price.toFixed(2);
+        priceWrap.classList.remove('opacity-60');
+      } else {
+        marketBtn.className = 'py-1.5 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 btn-neon-blue';
+        limitBtn.className = 'py-1.5 rounded-full text-xs font-bold text-slate-300 flex items-center justify-center gap-1.5';
+        priceInput.disabled = true;
+        priceInput.value = APP_DATA.market.price.toFixed(2);
+        priceWrap.classList.add('opacity-60');
+      }
+    }
+
+    function stepTradeInput(inputId, delta, decimals) {
+      const el = document.getElementById(inputId);
+      if (el.disabled) return;
+      const current = parseFloat(el.value) || 0;
+      const next = Math.max(0, current + delta);
+      el.value = decimals > 0 ? next.toFixed(decimals) : Math.round(next);
+    }
+
+    function submitTradeOrder() {
+      const price = parseFloat(document.getElementById('trade-price-input').value) || APP_DATA.market.price;
+      const amount = parseFloat(document.getElementById('trade-amount-input').value) || 0;
+
+      if (amount <= 0) {
+        showToast('Enter a valid QBTC amount', true);
+        return;
+      }
+
+      const isBuy = tradeSide === 'buy';
+      const newTx = {
+        id: 'tx_' + Date.now(),
+        type: 'trade',
+        title: `${isBuy ? 'Buy' : 'Sell'} QBTC`,
+        amountText: `${isBuy ? '+' : '-'}${amount.toFixed(2)} QBTC`,
+        subAmountText: `@ ${price.toFixed(2)} USDT`,
+        amountColor: 'text-white',
+        txHash: 'tx: ' + Math.random().toString(16).slice(2, 6) + '...' + Math.random().toString(16).slice(2, 6),
+        status: 'Filled',
+        date: 'Just now'
+      };
+
+      APP_DATA.history.unshift(newTx);
+      renderHistory();
+      showToast(`${isBuy ? 'Buy' : 'Sell'} order for ${amount} QBTC placed!`);
+    }
+
+    /* ========================================================= */
+    /* RENDER & LOGIC: WITHDRAW                                  */
+    /* ========================================================= */
+    function selectWithdrawCoin(coin) {
+      APP_DATA.withdraw.selectedCoin = coin;
+      renderWithdraw();
+    }
+
+    function selectWithdrawNetwork(net) {
+      APP_DATA.withdraw.selectedNetwork = net;
+      renderWithdraw();
+    }
+
+    function renderWithdraw() {
+      const { selectedCoin, selectedNetwork } = APP_DATA.withdraw;
+
+      const btnQbtc = document.getElementById('wd-coin-qbtc');
+      const btnUsdt = document.getElementById('wd-coin-usdt');
+      const activeBlue = 'py-3 px-4 rounded-full flex items-center justify-center gap-2.5 font-extrabold text-sm transition-all btn-neon-blue border border-sky-300/60';
+      const inactiveDark = 'py-3 px-4 rounded-full flex items-center justify-center gap-2.5 font-bold text-sm transition-all bg-[#061638]/85 border border-blue-500/45 text-white';
+
+      btnQbtc.className = selectedCoin === 'QBTC' ? activeBlue : inactiveDark;
+      btnUsdt.className = selectedCoin === 'USDT' ? activeBlue : inactiveDark;
+
+      const btnBep = document.getElementById('wd-net-bep20');
+      const btnPoly = document.getElementById('wd-net-polygon');
+      const activeGreen = 'py-2.5 px-4 rounded-full flex items-center justify-center gap-2 font-extrabold text-sm transition-all btn-neon-green';
+      const inactiveNet = 'py-2.5 px-4 rounded-full flex items-center justify-center gap-2 font-bold text-sm transition-all bg-[#061638]/85 border border-blue-500/45 text-slate-200';
+
+      btnBep.className = selectedNetwork === 'BEP20' ? activeGreen : inactiveNet;
+      btnPoly.className = selectedNetwork === 'Polygon' ? activeGreen : inactiveNet;
+
+      updateWithdrawSummary();
+    }
+
+    function updateWithdrawSummary() {
+      const { selectedCoin, selectedNetwork, fees } = APP_DATA.withdraw;
+      const asset = APP_DATA.balances.assets.find((a) => a.symbol === selectedCoin);
+      const fee = fees[selectedCoin][selectedNetwork];
+      const amount = parseFloat(document.getElementById('wd-amount-input').value) || 0;
+      const receive = Math.max(0, amount - fee);
+
+      document.getElementById('wd-available-text').textContent = `${asset.amount.toFixed(2)} ${selectedCoin}`;
+      document.getElementById('wd-fee-text').textContent = `${fee.toFixed(2)} ${selectedCoin}`;
+      document.getElementById('wd-receive-text').textContent = `${receive.toFixed(2)} ${selectedCoin}`;
+    }
+
+    function setWithdrawMax() {
+      const asset = APP_DATA.balances.assets.find((a) => a.symbol === APP_DATA.withdraw.selectedCoin);
+      document.getElementById('wd-amount-input').value = asset.amount.toFixed(2);
+      updateWithdrawSummary();
+    }
+
+    function simulateQrScan() {
+      document.getElementById('wd-address-input').value = '0x89205A3A3b2A69De6Dbf7f01ED13B2108B2c43e7';
+      showToast('Wallet address scanned!');
+    }
+
+    function submitWithdrawal() {
+      const addr = document.getElementById('wd-address-input').value.trim();
+      const amount = parseFloat(document.getElementById('wd-amount-input').value) || 0;
+      const { selectedCoin, selectedNetwork } = APP_DATA.withdraw;
+      const asset = APP_DATA.balances.assets.find((a) => a.symbol === selectedCoin);
+
+      if (!addr) {
+        showToast('Please enter a recipient wallet address', true);
+        return;
+      }
+      if (amount <= 0 || amount > asset.amount) {
+        showToast('Invalid withdrawal amount', true);
+        return;
+      }
+
+      APP_DATA.history.unshift({
+        id: 'tx_' + Date.now(),
+        type: 'withdraw',
+        title: `Withdraw ${selectedCoin} (${selectedNetwork})`,
+        amountText: `-${amount.toFixed(2)} ${selectedCoin}`,
+        amountColor: 'text-white',
+        txHash: 'tx: ' + Math.random().toString(16).slice(2, 6) + '...' + Math.random().toString(16).slice(2, 6),
+        status: 'Pending',
+        date: 'Just now'
+      });
+
+      renderHistory();
+      showToast(`Withdrawal of ${amount} ${selectedCoin} submitted!`);
+    }
+
+    /* ========================================================= */
+    /* RENDER & LOGIC: HISTORY                                   */
+    /* ========================================================= */
+    function setHistoryFilter(filter) {
+      historyFilter = filter;
+      ['all', 'deposit', 'withdraw', 'trade'].forEach((f) => {
+        const btn = document.getElementById(`hist-filter-${f}`);
+        if (f === filter) {
+          btn.className = 'py-2 rounded-full text-xs font-bold transition-all btn-neon-blue';
+        } else {
+          btn.className = 'py-2 rounded-full text-xs font-semibold text-slate-300 bg-[#061638]/85 border border-blue-500/35 transition-all';
+        }
+      });
+      renderHistory();
+    }
+
+    function renderHistory() {
+      const container = document.getElementById('history-list');
+      const items = historyFilter === 'all'
+        ? APP_DATA.history
+        : APP_DATA.history.filter((item) => item.type === historyFilter);
+
+      if (items.length === 0) {
+        container.innerHTML = `<div class="glass-card p-6 text-center text-sm text-slate-400">No transactions found.</div>`;
+        return;
+      }
+
+      container.innerHTML = items.map((item) => {
+        let iconHtml = '';
+        let badgeHtml = '';
+
+        if (item.type === 'deposit') {
+          iconHtml = `
+            <div class="w-11 h-11 rounded-full bg-emerald-500/15 border border-neonGreen/45 flex items-center justify-center text-neonGreen shrink-0">
+              <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+              </svg>
+            </div>`;
+        } else if (item.type === 'trade') {
+          iconHtml = `
+            <div class="w-11 h-11 rounded-full bg-blue-500/20 border border-sky-400/50 flex items-center justify-center text-sky-400 shrink-0">
+              <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
+              </svg>
+            </div>`;
+        } else {
+          iconHtml = `
+            <div class="w-11 h-11 rounded-full bg-amber-500/15 border border-amber-400/50 flex items-center justify-center text-amber-400 shrink-0">
+              <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+              </svg>
+            </div>`;
+        }
+
+        if (item.status === 'Completed') {
+          badgeHtml = `
+            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold text-neonGreen bg-neonGreen/10 border border-neonGreen/50">
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>
+              Completed
+            </span>`;
+        } else if (item.status === 'Filled') {
+          badgeHtml = `
+            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold text-sky-400 bg-blue-500/15 border border-sky-400/50">
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>
+              Filled
+            </span>`;
+        } else {
+          badgeHtml = `
+            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold text-amber-400 bg-amber-500/15 border border-amber-400/50">
+              <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+              Pending
+            </span>`;
+        }
+
+        return `
+          <div class="glass-card p-3.5 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-3 min-w-0">
+              ${iconHtml}
+              <div class="min-w-0">
+                <div class="text-sm font-bold text-white truncate">${item.title}</div>
+                <div class="text-sm font-extrabold tabular-nums ${item.amountColor} mt-0.5">
+                  ${item.amountText}
+                  ${item.subAmountText ? `<span class="text-xs font-medium text-slate-300 ml-1">${item.subAmountText}</span>` : ''}
+                </div>
+                <div class="text-[11px] font-mono text-slate-400 mt-0.5">${item.txHash}</div>
+              </div>
+            </div>
+
+            <div class="flex flex-col items-end justify-between self-stretch shrink-0">
+              ${badgeHtml}
+              <div class="text-[10px] text-slate-400 font-medium mt-2">${item.date}</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderAll() {
+      renderHome();
+      renderDeposit();
+      renderOrderBook();
+      renderWithdraw();
+      renderHistory();
+    }
+
+    // Initialize default renders on load
+    window.addEventListener('DOMContentLoaded', () => {
+      renderAll();
+    });
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

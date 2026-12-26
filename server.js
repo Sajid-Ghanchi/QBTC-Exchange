@@ -1,10 +1,129 @@
-const app = require('fastify')({ logger: true });
+const path = require('path');
+const crypto = require('crypto');
+const argon2 = require('argon2');
 const { Pool } = require('pg');
-const db = new Pool({ connectionString: process.env.DATABASE_URL });
+const { Wallet, HDNodeWallet } = require('ethers');
+const app = require('fastify')({ logger: true, trustProxy: true });
+const env = process.env;
+const db = new Pool({ connectionString: env.DATABASE_URL });
+const CONFIG = {
+  QBTC: { network: 'QBTC Native Chain', chain: 'qbtc', decimals: 8, confirmations: 30, minDeposit: 20, withdrawFee: 0.5 },
+  USDT: { network: 'Polygon (Amoy testnet)', chain: 'polygon', decimals: 6, confirmations: 30, minDeposit: 2, withdrawFee: 0.1 },
+};
+const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+const fail = (code, message) => Object.assign(new Error(message), { statusCode: code });
+const clean = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+const newCode = () => {
+  const c = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+  const g = () => Array.from({ length: 4 }, () => c[crypto.randomInt(c.length)]).join('');
+  return `QB-${g()}-${g()}`;
+};
+const checkPassword = (p) => {
+  if (typeof p !== 'string' || p.length < 10 || p.length > 128) throw fail(400, 'Password kam se kam 10 characters ka ho');
+};
+async function startSession(req, reply, userId) {
+  const token = crypto.randomBytes(32).toString('hex');
+  await db.query("INSERT INTO sessions VALUES ($1,$2,now()+interval '1 day')", [sha(token), userId]);
+  reply.setCookie('sid', token, { path: '/', httpOnly: true, sameSite: 'strict', secure: 'auto', maxAge: 86400 });
+}
+async function currentUser(req) {
+  const r = await db.query(
+    'SELECT u.id, u.user_code FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()',
+    [sha(req.cookies.sid || '')]);
+  if (!r.rows[0]) throw fail(401, 'Login karein');
+  return r.rows[0];
+}
+async function qbtc(method, params = []) {
+  const auth = Buffer.from(`${env.QBTC_RPC_USER}:${env.QBTC_RPC_PASSWORD}`).toString('base64');
+  const res = await fetch(env.QBTC_RPC_URL, {
+    method: 'POST', headers: { authorization: `Basic ${auth}` },
+    body: JSON.stringify({ id: 1, method, params }), signal: AbortSignal.timeout(10000),
+  });
+  const data = await res.json();
+  if (data.error) throw new Error(data.error.message);
+  return data.result;
+}
+async function addresses(user) {
+  const read = async () => Object.fromEntries((await db.query(
+    'SELECT chain,address FROM deposit_addresses WHERE user_id=$1', [user.id])).rows.map((r) => [r.chain, r.address]));
+  const have = await read();
+  const save = (chain, address, index) => db.query(
+    'INSERT INTO deposit_addresses(user_id,chain,address,child_index) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING',
+    [user.id, chain, address, index]);
+  const make = {
+    polygon: async () => save('polygon', HDNodeWallet.fromExtendedKey(env.EVM_XPUB).deriveChild(Number(user.id)).address, user.id),
+    qbtc: async () => save('qbtc', await qbtc('getnewaddress', [user.user_code]), null),
+  };
+  for (const chain of Object.keys(make)) {
+    if (!have[chain]) await make[chain]().catch((e) => app.log.error(e, `${chain} address nahi bana`));
+  }
+  return read();
+}
 
-app.get('/', async () => {
-  const r = await db.query('SELECT now()');
-  return { database: 'connected', time: r.rows[0].now };
-});
+async function main() {
+  await app.register(require('@fastify/cookie'));
+  await app.register(require('@fastify/rate-limit'), { global: false });
+  await app.register(require('@fastify/static'), { root: path.join(__dirname, 'public') });
+  const limited = { config: { rateLimit: { max: 8, timeWindow: '1 minute' } } };
 
-app.listen({ port: 3000, host: '0.0.0.0' });
+  app.post('/api/signup', limited, async (req, reply) => {
+    const { password } = req.body || {};
+    checkPassword(password);
+    const phrase = Wallet.createRandom().mnemonic.phrase;
+    const code = newCode();
+    const client = await db.connect();
+    let id;
+    try {
+      await client.query('BEGIN');
+      id = (await client.query('INSERT INTO users(user_code,password_hash,recovery_hash) VALUES($1,$2,$3) RETURNING id',
+        [code, await argon2.hash(password), await argon2.hash(phrase)])).rows[0].id;
+      await client.query(`INSERT INTO accounts(user_id,asset,kind)
+        SELECT $1,a,k FROM unnest(ARRAY['QBTC','USDT']) a, unnest(ARRAY['available','locked']) k`, [id]);
+      await client.query('COMMIT');
+    } catch (e) {
+      await client.query('ROLLBACK');
+      throw e;
+    } finally {
+      client.release();
+    }
+    await startSession(req, reply, id);
+    return { userId: code, phrase };
+  });
+
+  app.post('/api/login', limited, async (req, reply) => {
+    const { userId, password } = req.body || {};
+    const u = (await db.query('SELECT * FROM users WHERE user_code=$1', [clean(userId).toUpperCase()])).rows[0];
+    if (!u || !(await argon2.verify(u.password_hash, String(password)))) throw fail(401, 'User ID ya password galat hai');
+    await startSession(req, reply, u.id);
+    return { ok: true };
+  });
+
+  // Password bhool gaye: User ID + recovery phrase se naya password
+  app.post('/api/recover', limited, async (req) => {
+    const { userId, phrase, password } = req.body || {};
+    checkPassword(password);
+    const u = (await db.query('SELECT * FROM users WHERE user_code=$1', [clean(userId).toUpperCase()])).rows[0];
+    if (!u || !(await argon2.verify(u.recovery_hash, clean(phrase)))) throw fail(401, 'User ID ya recovery phrase galat hai');
+    await db.query('UPDATE users SET password_hash=$1 WHERE id=$2', [await argon2.hash(password), u.id]);
+    await db.query('DELETE FROM sessions WHERE user_id=$1', [u.id]);
+    return { ok: true };
+  });
+
+  app.post('/api/logout', async (req, reply) => {
+    await db.query('DELETE FROM sessions WHERE token_hash=$1', [sha(req.cookies.sid || '')]);
+    reply.clearCookie('sid', { path: '/' });
+    return { ok: true };
+  });
+
+  app.get('/api/me', async (req) => {
+    const user = await currentUser(req);
+    const rows = (await db.query("SELECT asset,balance FROM accounts WHERE user_id=$1 AND kind='available'", [user.id])).rows;
+    const balances = Object.fromEntries(rows.map((r) => [r.asset, Number(r.balance) / 10 ** CONFIG[r.asset].decimals]));
+    const last = (await db.query('SELECT price FROM trades ORDER BY id DESC LIMIT 1')).rows[0];
+    return { userId: user.user_code, balances, price: last ? Number(last.price) / 1e6 : null,
+      addresses: await addresses(user), config: CONFIG };
+  });
+
+  await app.listen({ port: 3000, host: '0.0.0.0' });
+}
+main().catch((e) => { app.log.error(e); process.exit(1); });
