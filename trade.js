@@ -43,17 +43,8 @@ module.exports = async ({ app, db, currentUser }) => {
     await c.query('UPDATE orders SET locked=0 WHERE id=$1', [o.id]);
   };
 
-  app.post('/api/orders', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req) => {
-    const user = await currentUser(req);
-    const { side, type, price, quantity } = req.body || {};
-    if (!['buy', 'sell'].includes(side) || !['limit', 'market'].includes(type)) throw fail('Invalid order');
-    const qty = units(quantity, 8);
-    const limit = type === 'limit' ? units(price, 6) : null;
-    if (qty < SCALE) throw fail('Minimum order is 1 QBTC');
-    if (limit !== null && (limit < 1000n || limit > 1000000000000n)) throw fail('Price must be between 0.001 and 1,000,000 USDT');
-    const buy = side === 'buy';
-
-    return serial(async (c) => {
+  async function place(c, user, side, type, qty, limit) {
+      const buy = side === 'buy';
       const o = (await c.query(`INSERT INTO orders(user_id,side,type,price,quantity) VALUES($1,$2,$3,$4,$5) RETURNING id,user_id,side`,
         [user.id, side, type, limit && String(limit), String(qty)])).rows[0];
       let locked = 0n;
@@ -104,7 +95,17 @@ module.exports = async ({ app, db, currentUser }) => {
       await c.query('UPDATE orders SET filled=$2, locked=$3, status=$4 WHERE id=$1', [o.id, String(qty - left), String(locked), status]);
       if (status !== 'open') await release(c, o, locked);
       return { status, filled: Number(qty - left) / 1e8 };
-    });
+  }
+
+  app.post('/api/orders', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req) => {
+    const user = await currentUser(req);
+    const { side, type, price, quantity } = req.body || {};
+    if (!['buy', 'sell'].includes(side) || !['limit', 'market'].includes(type)) throw fail('Invalid order');
+    const qty = units(quantity, 8);
+    const limit = type === 'limit' ? units(price, 6) : null;
+    if (qty < SCALE) throw fail('Minimum order is 1 QBTC');
+    if (limit !== null && (limit < 1000n || limit > 1000000000000n)) throw fail('Price must be between 0.001 and 1,000,000 USDT');
+    return serial((c) => place(c, user, side, type, qty, limit));
   });
 
   app.post('/api/orders/cancel', async (req) => {
@@ -115,6 +116,22 @@ module.exports = async ({ app, db, currentUser }) => {
       await c.query("UPDATE orders SET status='cancelled' WHERE id=$1", [o.id]);
       await release(c, o, BigInt(o.locked));
       return { ok: true };
+    });
+  });
+
+  // Edit = cancel the old order and place a new one, all or nothing
+  app.post('/api/orders/edit', async (req) => {
+    const user = await currentUser(req);
+    const { id, price, quantity } = req.body || {};
+    const qty = units(quantity, 8);
+    const limit = units(price, 6);
+    if (qty < SCALE || limit < 1000n || limit > 1000000000000n) throw fail('Minimum 1 QBTC and price 0.001 to 1,000,000 USDT');
+    return serial(async (c) => {
+      const o = (await c.query("SELECT * FROM orders WHERE id=$1 AND user_id=$2 AND status='open'", [Number(id) || 0, user.id])).rows[0];
+      if (!o) throw fail('Order is not open', 404);
+      await c.query("UPDATE orders SET status='cancelled' WHERE id=$1", [o.id]);
+      await release(c, o, BigInt(o.locked));
+      return place(c, user, o.side, 'limit', qty, limit);
     });
   });
 

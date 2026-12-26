@@ -83,6 +83,7 @@ function refresh() {
   };
   renderHome();
   renderDeposit();
+  renderWithdraw();
   renderHistory();
 }
 
@@ -116,29 +117,24 @@ function copyDepositAddress() {
   if (address) copyText(address, 'Address copied!');
 }
 
-// Withdraw comes in the next part
-function renderWithdraw() {}
 async function renderHistory() {
   if (!me) return;
   const trades = market.history.map((t) => ({ ...t, type: 'trade' }));
   const items = [...await api('/api/history'), ...trades].sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
     .filter((i) => historyFilter === 'all' || i.type === historyFilter);
-  const label = { credited: 'Completed', pending: 'Pending', failed: 'Below minimum' };
+  const label = { credited: 'Completed', confirmed: 'Completed', pending: 'Pending', sending: 'Processing', broadcast: 'Sent', failed: 'Failed' };
   $('history-list').innerHTML = items.map((i) => i.type === 'trade' ? `<div class="glass-card p-4 text-sm text-white"><b>${i.side.toUpperCase()} ${i.qty} QBTC @ ${i.price} USDT</b><div class="text-xs text-slate-400">Fee ${i.fee} ${i.side === 'buy' ? 'QBTC' : 'USDT'} · ${new Date(i.created_at).toLocaleString('en-IN')}</div></div>` : `<div class="glass-card p-4 flex justify-between gap-3">
-    <div class="min-w-0"><div class="text-sm font-bold text-white">${i.asset} Deposit</div>
+    <div class="min-w-0"><div class="text-sm font-bold text-white">${i.asset} ${i.type === 'deposit' ? 'Deposit' : 'Withdrawal'}</div>
       <div class="text-xs text-slate-400">${new Date(i.created_at).toLocaleString('en-IN')}</div>
       <div class="text-xs text-slate-500 truncate">${i.txid}</div></div>
-    <div class="text-right shrink-0"><div class="text-sm font-extrabold text-neonGreen">+${i.amount} ${i.asset}</div>
-      <div class="text-xs ${i.status === 'credited' ? 'text-neonGreen' : 'text-amber-400'}">${label[i.status]}${i.status === 'pending' ? ` (${i.confirmations}/${me.config[i.asset].confirmations})` : ''}</div></div></div>`).join('')
+    <div class="text-right shrink-0"><div class="text-sm font-extrabold text-neonGreen">${i.type === 'deposit' ? '+' : '-'}${i.amount} ${i.asset}</div>
+      <div class="text-xs ${['credited', 'confirmed'].includes(i.status) ? 'text-neonGreen' : 'text-amber-400'}">${i.type === 'deposit' && i.status === 'failed' ? 'Below minimum' : label[i.status]}${i.type === 'deposit' && i.status === 'pending' ? ` (${i.confirmations}/${me.config[i.asset].confirmations})` : ''}</div></div></div>`).join('')
     || '<div class="glass-card p-6 text-center text-sm text-slate-400">No transactions yet.</div>';
 }
 
 window.addEventListener('DOMContentLoaded', () => {
   box = $('auth-submit-btn').parentElement;
   switchAuthTab('create');
-  for (const s of ['withdraw']) {
-    $(`screen-${s}`).innerHTML = '<div class="glass-card p-6 text-center text-sm text-slate-200">Coming soon.</div>';
-  }
   const warn = document.createElement('div');
   warn.id = 'dep-warning';
   warn.className = 'rounded-2xl border-2 border-amber-400 bg-amber-500/15 p-4 text-xs text-white space-y-1';
@@ -195,7 +191,7 @@ async function loadMarket() {
     <span class="text-right text-slate-400">${new Date(t.created_at).toLocaleTimeString('en-IN')}</span></div>`).join('') || empty('No trades yet');
   $('my-orders').innerHTML = market.orders.map((o) => `<div class="flex justify-between items-center text-xs py-1.5 text-white">
     <span><b class="${o.side === 'buy' ? 'text-neonGreen' : 'text-[#ff4d6d]'}">${o.side.toUpperCase()}</b> ${fix(o.qty - o.filled)} QBTC @ ${fix(o.price)}</span>
-    <button onclick="cancelOrder(${o.id})" class="text-rose-300 underline">Cancel</button></div>`).join('') || empty('No open orders');
+    <span class="flex gap-3"><button onclick="editOrder(${o.id})" class="text-sky-300 underline">Edit</button><button onclick="cancelOrder(${o.id})" class="text-rose-300 underline">Cancel</button></span></div>`).join('') || empty('No open orders');
 }
 async function refreshAll() {
   me = await api('/api/me');
@@ -224,4 +220,78 @@ window.addEventListener('DOMContentLoaded', () => {
   $('trade-live-price').nextElementSibling?.remove(); // fake 24h change badge
   setInterval(() => loadMarket().catch(() => {}), 4000);
   setTimeout(() => loadMarket().catch(() => {}), 1000);
+});
+
+function editOrder(id) {
+  const o = market.orders.find((x) => String(x.id) === String(id));
+  document.body.insertAdjacentHTML('beforeend', `<div id="edit-modal" class="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-5">
+    <div class="glass-card p-5 w-full max-w-sm space-y-3">${field('ed-price', 'New price (USDT)', 'number')}${field('ed-qty', 'New quantity (QBTC)', 'number')}
+    ${button('Update Order', `saveOrder(${id})`)}<button onclick="$('edit-modal').remove()" class="w-full text-xs text-slate-300">Close</button></div></div>`);
+  $('ed-price').value = o.price;
+  $('ed-qty').value = +(o.qty - o.filled).toFixed(8);
+}
+async function saveOrder(id) {
+  try {
+    await api('/api/orders/edit', { id, price: $('ed-price').value, quantity: $('ed-qty').value });
+    $('edit-modal').remove();
+    showToast('Order updated');
+    await refreshAll();
+  } catch (e) { showToast(e.message, true); }
+}
+
+let wdCoin = 'USDT';
+function selectWithdrawCoin(coin) {
+  wdCoin = coin;
+  $('wd-address-input').value = $('wd-amount-input').value = '';
+  renderWithdraw();
+}
+function selectWithdrawNetwork() {}
+function renderWithdraw() {
+  if (!me) return;
+  const c = me.config[wdCoin];
+  for (const s of ['QBTC', 'USDT']) {
+    $(`wd-coin-${s.toLowerCase()}`).className = 'py-3 px-4 rounded-full flex items-center justify-center gap-2.5 font-extrabold text-sm '
+      + (s === wdCoin ? 'btn-neon-green' : 'bg-[#061638]/85 border border-blue-500/45 text-white');
+  }
+  $('wd-net-bep20').style.display = 'none';
+  $('wd-net-polygon').textContent = c.network;
+  $('wd-available-text').textContent = `${me.balances[wdCoin]} ${wdCoin}`;
+  updateWithdrawSummary();
+}
+function updateWithdrawSummary() {
+  if (!me) return;
+  const fee = me.config[wdCoin].withdrawFee;
+  const amount = Number($('wd-amount-input').value) || 0;
+  $('wd-fee-text').textContent = `${fee} ${wdCoin} (min ${me.config[wdCoin].minWithdraw})`;
+  $('wd-receive-text').textContent = `${+Math.max(0, amount - fee).toFixed(8)} ${wdCoin}`;
+}
+function setWithdrawMax() {
+  $('wd-amount-input').value = me.balances[wdCoin];
+  updateWithdrawSummary();
+}
+async function submitWithdrawal() {
+  const address = $('wd-address-input').value.trim();
+  const amount = $('wd-amount-input').value;
+  if (!confirm(`Withdraw ${amount} ${wdCoin} to\n${address}?\nThis cannot be reversed.`)) return;
+  try {
+    await api('/api/withdraw', { asset: wdCoin, address, amount });
+    $('wd-amount-input').value = '';
+    showToast('Withdrawal requested');
+    await refreshAll();
+  } catch (e) { showToast(e.message, true); }
+}
+
+const originalTradeType = setTradeType;
+setTradeType = (type) => {
+  originalTradeType(type);
+  $('trade-price-input').value = '';
+  $('trade-price-input').placeholder = type === 'limit' ? 'Enter price' : 'Market price';
+};
+window.addEventListener('DOMContentLoaded', () => {
+  for (const id of ['trade-price-input', 'trade-amount-input', 'wd-amount-input']) $(id).value = '';
+  $('trade-price-input').placeholder = 'Enter price';
+  $('trade-amount-input').placeholder = 'Quantity (QBTC)';
+  $('screen-withdraw').querySelector('[onclick="simulateQrScan()"]')?.remove();
+  $('screen-trade').children[0].insertAdjacentHTML('afterend', `<div class="rounded-2xl border border-sky-400 bg-blue-500/15 p-3 text-xs text-white">
+    <b class="text-sm">Trading fee: 0.1% for buyer and 0.1% for seller</b><br>Buyer pays in the QBTC received, seller pays in the USDT received.</div>`);
 });

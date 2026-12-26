@@ -7,8 +7,8 @@ const app = require('fastify')({ logger: true, trustProxy: true });
 const env = process.env;
 const db = new Pool({ connectionString: env.DATABASE_URL });
 const CONFIG = {
-  QBTC: { network: 'QBTC Native Chain', chain: 'qbtc', decimals: 8, confirmations: 30, minDeposit: 20, withdrawFee: 0.5 },
-  USDT: { network: 'Polygon (Amoy testnet)', chain: 'polygon', decimals: 6, confirmations: 30, minDeposit: 2, withdrawFee: 0.1 },
+  QBTC: { network: 'QBTC Native Chain', chain: 'qbtc', decimals: 8, confirmations: 30, minDeposit: 20, minWithdraw: 5, withdrawFee: 0.5 },
+  USDT: { network: 'Polygon (Amoy testnet)', chain: 'polygon', decimals: 6, confirmations: 30, minDeposit: 2, minWithdraw: 1, withdrawFee: 0.1 },
 };
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const fail = (code, message) => Object.assign(new Error(message), { statusCode: code });
@@ -40,7 +40,7 @@ async function qbtc(method, params = []) {
     body: JSON.stringify({ id: 1, method, params }), signal: AbortSignal.timeout(10000),
   });
   const data = await res.json();
-  if (data.error) throw new Error(data.error.message);
+  if (data.error) throw Object.assign(new Error(data.error.message), { rpc: true });
   return data.result;
 }
 async function addresses(user) {
@@ -122,8 +122,8 @@ async function main() {
 
   app.get('/api/history', async (req) => {
     const user = await currentUser(req);
-    return (await db.query('SELECT asset,txid,amount,confirmations,status,created_at FROM deposits WHERE user_id=$1 ORDER BY id DESC LIMIT 50', [user.id])).rows
-      .map((d) => ({ ...d, type: 'deposit', amount: Number(d.amount) / 10 ** CONFIG[d.asset].decimals }));
+    return (await db.query(`SELECT 'deposit' AS type,asset,txid,amount,confirmations,status,created_at FROM deposits WHERE user_id=$1 UNION ALL SELECT 'withdraw',asset,COALESCE(txid,to_address),amount,0,status,created_at FROM withdrawals WHERE user_id=$1 ORDER BY created_at DESC LIMIT 50`, [user.id])).rows
+      .map((d) => ({ ...d, amount: Number(d.amount) / 10 ** CONFIG[d.asset].decimals }));
   });
 
   app.post('/api/logout', async (req, reply) => {
@@ -142,6 +142,7 @@ async function main() {
   });
 
   await require('./trade')({ app, db, currentUser });
+  await require('./withdraw')({ app, db, currentUser, CONFIG, qbtc });
   await app.listen({ port: 3000, host: '0.0.0.0' });
   require('./worker')({ db, CONFIG, qbtc, log: app.log });
 }
