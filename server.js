@@ -7,8 +7,8 @@ const app = require('fastify')({ logger: true, trustProxy: true });
 const env = process.env;
 const db = new Pool({ connectionString: env.DATABASE_URL });
 const CONFIG = {
-  QBTC: { network: 'QBTC Native Chain', chain: 'qbtc', decimals: 8, confirmations: 30, minDeposit: 20, minWithdraw: 5, withdrawFee: 0.5 },
-  USDT: { network: 'Polygon (Amoy testnet)', chain: 'polygon', decimals: 6, confirmations: 30, minDeposit: 2, minWithdraw: 1, withdrawFee: 0.1 },
+  QBTC: { network: 'QBTC Native Chain', chain: 'qbtc', decimals: 8, confirmations: 30, minDeposit: 20, withdrawFee: 0.5 },
+  USDT: { network: 'Polygon (Amoy testnet)', chain: 'polygon', decimals: 6, confirmations: 30, minDeposit: 2, withdrawFee: 0.1 },
 };
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const fail = (code, message) => Object.assign(new Error(message), { statusCode: code });

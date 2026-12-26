@@ -1,12 +1,24 @@
-const { JsonRpcProvider, Wallet, Contract, Transaction, isAddress, parseUnits } = require('ethers');
+const argon2 = require('argon2');
+const { ZeroAddress, JsonRpcProvider, Wallet, Contract, Transaction, isAddress, parseUnits } = require('ethers');
 
 module.exports = async ({ app, db, currentUser, CONFIG, qbtc }) => {
   const env = process.env;
   const fail = (message) => Object.assign(new Error(message), { statusCode: 400 });
   const provider = env.POLYGON_RPC_URL && new JsonRpcProvider(env.POLYGON_RPC_URL);
   const hot = provider && env.HOT_WALLET_KEY && new Wallet(env.HOT_WALLET_KEY, provider);
-  const token = hot && new Contract(env.USDT_CONTRACT, ['function transfer(address,uint256) returns (bool)'], hot);
+  const token = hot && new Contract(env.USDT_CONTRACT, ['function transfer(address,uint256) returns (bool)', 'function balanceOf(address) view returns (uint256)'], hot);
   const enabled = async () => (await db.query("SELECT value FROM settings WHERE key='withdrawals_enabled'")).rows[0].value === 'true';
+
+  await db.query('ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS request_id TEXT UNIQUE, ADD COLUMN IF NOT EXISTS raw_tx TEXT');
+  const wrong = new Map(); // wrong password attempts per user
+  async function checkPassword(userId, password) {
+    const a = wrong.get(userId);
+    if (a && a.count >= 5 && Date.now() < a.until) throw fail('Too many wrong passwords. Try again in 15 minutes');
+    const u = (await db.query('SELECT password_hash FROM users WHERE id=$1', [userId])).rows[0];
+    if (await argon2.verify(u.password_hash, String(password || ''))) return wrong.delete(userId);
+    wrong.set(userId, { count: a && Date.now() < a.until ? a.count + 1 : 1, until: Date.now() + 900000 });
+    throw fail('Wrong password');
+  }
 
   // Runs work and ledger lines in one DB transaction
   async function tx(work) {
@@ -26,6 +38,7 @@ module.exports = async ({ app, db, currentUser, CONFIG, qbtc }) => {
       return result;
     } catch (e) {
       await c.query('ROLLBACK');
+      if (e.code === '23505') throw fail('This request was already submitted. Check History');
       throw e.code === '23514' ? fail('Insufficient balance') : e;
     } finally {
       c.release();
@@ -34,21 +47,30 @@ module.exports = async ({ app, db, currentUser, CONFIG, qbtc }) => {
 
   app.post('/api/withdraw', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (req) => {
     const user = await currentUser(req);
-    const { asset, address, amount } = req.body || {};
+    const { asset, address, amount, password, requestId } = req.body || {};
     const cfg = Object.hasOwn(CONFIG, asset) && CONFIG[asset];
     if (!cfg) throw fail('Invalid coin');
     if (!(await enabled())) throw fail('Withdrawals are paused right now');
     if (!new RegExp(`^\\d{1,9}(\\.\\d{1,${cfg.decimals}})?$`).test(String(amount))) throw fail('Enter a valid amount');
     const units = parseUnits(String(amount), cfg.decimals);
-    if (Number(amount) < cfg.minWithdraw) throw fail(`Minimum withdrawal is ${cfg.minWithdraw} ${asset}`);
+    const fee = parseUnits(String(cfg.withdrawFee), cfg.decimals);
+    const smallest = asset === 'QBTC' ? 546n : 1n; // QBTC network dust limit
+    if (units - fee < smallest) throw fail(`Amount must be more than the ${cfg.withdrawFee} ${asset} network fee`);
+    if (!/^[\w-]{16,64}$/.test(String(requestId))) throw fail('Please refresh the page and try again');
     const to = String(address || '').trim();
-    const valid = asset === 'USDT' ? isAddress(to) : (await qbtc('validateaddress', [to])).isvalid;
+    if (!to) throw fail('Please enter a wallet address');
+    const valid = asset === 'USDT'
+      ? isAddress(to) && to !== ZeroAddress && to.toLowerCase() !== String(env.USDT_CONTRACT).toLowerCase()
+      : (await qbtc('validateaddress', [to])).isvalid && !(await qbtc('getaddressinfo', [to])).ismine;
     if (!valid) throw fail(`Invalid ${asset} address`);
     const own = await db.query('SELECT 1 FROM deposit_addresses WHERE lower(address)=lower($1)', [to]);
     if (own.rows[0] || (hot && to.toLowerCase() === hot.address.toLowerCase())) throw fail('You cannot withdraw to an exchange address');
+    await checkPassword(user.id, password);
     return tx(async (c, post) => {
-      const w = (await c.query('INSERT INTO withdrawals(user_id,chain,asset,to_address,amount,fee) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',
-        [user.id, cfg.chain, asset, to, String(units), String(parseUnits(String(cfg.withdrawFee), cfg.decimals))])).rows[0];
+      const free = (await c.query("SELECT balance FROM accounts WHERE user_id=$1 AND asset=$2 AND kind='available' FOR UPDATE", [user.id, asset])).rows[0];
+      if (BigInt(free.balance) < units) throw fail('Insufficient balance');
+      const w = (await c.query('INSERT INTO withdrawals(user_id,chain,asset,to_address,amount,fee,request_id) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *',
+        [user.id, cfg.chain, asset, to, String(units), String(fee), requestId])).rows[0];
       await post('lock', w, [[user.id, 'available', -units], [user.id, 'locked', units]]);
       return { id: w.id };
     });
@@ -79,9 +101,12 @@ module.exports = async ({ app, db, currentUser, CONFIG, qbtc }) => {
           const request = await token.transfer.populateTransaction(w.to_address, net);
           const tip = parseUnits('30', 'gwei');
           const base = (await provider.getBlock('latest')).baseFeePerGas;
-          const signed = await hot.signTransaction(await hot.populateTransaction({ ...request, maxPriorityFeePerGas: tip, maxFeePerGas: base * 2n + tip }));
+          if ((await token.balanceOf(hot.address)) < net) throw new Error('Hot wallet has not enough USDT');
+          const full = await hot.populateTransaction({ ...request, maxPriorityFeePerGas: tip, maxFeePerGas: base * 2n + tip });
+          if ((await provider.getBalance(hot.address)) < BigInt(full.gasLimit) * (base * 2n + tip)) throw new Error('Hot wallet needs more POL for gas');
+          const signed = await hot.signTransaction(full);
           const txid = Transaction.from(signed).hash;
-          await set(w.id, 'sending', 'sending', txid, null); // saved BEFORE sending
+          await db.query('UPDATE withdrawals SET txid=$2, raw_tx=$3 WHERE id=$1', [w.id, txid, signed]); // saved BEFORE sending
           maybeSent = true;
           await provider.broadcastTransaction(signed);
           await set(w.id, 'sending', 'broadcast', txid, null);
@@ -96,13 +121,15 @@ module.exports = async ({ app, db, currentUser, CONFIG, qbtc }) => {
 
   async function confirm() {
     const rows = (await db.query("SELECT * FROM withdrawals WHERE status IN ('sending','broadcast') AND txid IS NOT NULL")).rows;
-    for (const w of rows) {
+    for (const w of rows) try {
       let ok;
       if (w.chain === 'qbtc') {
         ok = (await qbtc('gettransaction', [w.txid])).confirmations >= 1 || null;
       } else {
         const r = await provider.getTransactionReceipt(w.txid);
-        ok = r ? r.status === 1 : null;
+        // Sending the same signed transaction again can never pay twice
+        if (!r && w.raw_tx) await provider.broadcastTransaction(w.raw_tx).catch(() => {});
+        ok = r && (await provider.getBlockNumber()) - r.blockNumber >= 5 ? r.status === 1 : null;
       }
       if (ok === null) continue;
       await tx(async (c, post) => {
@@ -114,9 +141,27 @@ module.exports = async ({ app, db, currentUser, CONFIG, qbtc }) => {
         if (ok) await post('withdrawal', w, [[w.user_id, 'locked', -amount], [null, 'wallet', amount - fee], [null, 'fees', fee]]);
         else await post('unlock', w, [[w.user_id, 'locked', -amount], [w.user_id, 'available', amount]]);
       });
+    } catch (e) {
+      app.log.error(e, `withdrawal ${w.id}`);
     }
   }
 
-  const loop = () => send().then(confirm).catch((e) => app.log.error(e, 'withdrawals')).finally(() => setTimeout(loop, 20000));
+  // Only one server copy may send at a time (old and new run together during redeploy)
+  async function cycle() {
+    const c = await db.connect();
+    try {
+      if (!(await c.query('SELECT pg_try_advisory_lock(2) AS ok')).rows[0].ok) return;
+      try {
+        await send();
+        await confirm();
+      } finally {
+        await c.query('SELECT pg_advisory_unlock(2)');
+      }
+    } finally {
+      c.release();
+    }
+  }
+
+  const loop = () => cycle().catch((e) => app.log.error(e, 'withdrawals')).finally(() => setTimeout(loop, 20000));
   loop();
 };

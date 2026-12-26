@@ -262,23 +262,49 @@ function updateWithdrawSummary() {
   if (!me) return;
   const fee = me.config[wdCoin].withdrawFee;
   const amount = Number($('wd-amount-input').value) || 0;
-  $('wd-fee-text').textContent = `${fee} ${wdCoin} (min ${me.config[wdCoin].minWithdraw})`;
+  $('wd-fee-text').textContent = `${fee} ${wdCoin}`;
+  if (!$('wd-fee-help')) $('wd-fee-text').parentElement.insertAdjacentHTML('afterend', '<p id="wd-fee-help" class="text-[11px] text-slate-300 leading-relaxed py-1"></p>');
+  $('wd-fee-help').textContent = `A fixed fee of ${fee} ${wdCoin} is taken from the amount you enter. Example: withdraw 10 ${wdCoin} and ${+(10 - fee).toFixed(8)} ${wdCoin} reaches your wallet. There is no minimum limit; the amount only has to be more than the fee.`;
   $('wd-receive-text').textContent = `${+Math.max(0, amount - fee).toFixed(8)} ${wdCoin}`;
 }
 function setWithdrawMax() {
   $('wd-amount-input').value = me.balances[wdCoin];
   updateWithdrawSummary();
 }
-async function submitWithdrawal() {
+function submitWithdrawal() {
   const address = $('wd-address-input').value.trim();
-  const amount = $('wd-amount-input').value;
-  if (!confirm(`Withdraw ${amount} ${wdCoin} to\n${address}?\nThis cannot be reversed.`)) return;
+  const amount = $('wd-amount-input').value.trim();
+  const fee = me.config[wdCoin].withdrawFee;
+  if (!address) { $('wd-address-input').focus(); return showToast('Please enter a wallet address', true); }
+  if (!(Number(amount) > 0)) return showToast('Please enter an amount', true);
+  if (Number(amount) > me.balances[wdCoin]) return showToast(`Insufficient balance. Available: ${me.balances[wdCoin]} ${wdCoin}`, true);
+  if (Number(amount) <= fee) return showToast(`Amount must be more than the ${fee} ${wdCoin} network fee`, true);
+  const requestId = `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+  const line = (label, id) => `<div class="flex justify-between gap-3"><span class="text-slate-400">${label}</span><b id="${id}" class="text-right break-all"></b></div>`;
+  document.body.insertAdjacentHTML('beforeend', `<div id="wd-modal" class="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-5">
+    <div class="glass-card p-5 w-full max-w-sm space-y-3 text-xs text-white">
+    <div class="text-base font-extrabold">Confirm Withdrawal</div>
+    ${line('Network', 'm-net')}${line('To', 'm-to')}${line('Amount', 'm-amt')}${line('Network fee', 'm-fee')}${line('You receive', 'm-get')}
+    <p class="text-amber-300">Check the address carefully. A sent withdrawal cannot be reversed.</p>
+    ${field('m-pass', 'Enter your password to confirm')}<p id="m-error" class="font-bold text-rose-400"></p>
+    ${button('Confirm Withdrawal', 'confirmWithdrawal(this)')}<button onclick="$('wd-modal').remove()" class="w-full text-slate-300">Cancel</button></div></div>`);
+  const values = { 'm-net': me.config[wdCoin].network, 'm-to': address, 'm-amt': `${amount} ${wdCoin}`, 'm-fee': `${fee} ${wdCoin}`, 'm-get': `${+(amount - fee).toFixed(8)} ${wdCoin}` };
+  for (const [id, text] of Object.entries(values)) $(id).textContent = text;
+  $('wd-modal').dataset.body = JSON.stringify({ asset: wdCoin, address, amount, requestId });
+}
+async function confirmWithdrawal(btn) {
+  if (!$('m-pass').value) return ($('m-error').textContent = 'Please enter your password');
+  btn.disabled = true;
   try {
-    await api('/api/withdraw', { asset: wdCoin, address, amount });
-    $('wd-amount-input').value = '';
-    showToast('Withdrawal requested');
+    await api('/api/withdraw', { ...JSON.parse($('wd-modal').dataset.body), password: $('m-pass').value });
+    $('wd-modal').remove();
+    $('wd-amount-input').value = $('wd-address-input').value = '';
+    showToast('Withdrawal requested. Track it in History');
     await refreshAll();
-  } catch (e) { showToast(e.message, true); }
+  } catch (e) {
+    if ($('m-error')) $('m-error').textContent = e.message;
+    btn.disabled = false;
+  }
 }
 
 const originalTradeType = setTradeType;
