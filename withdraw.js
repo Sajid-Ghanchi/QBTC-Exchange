@@ -1,7 +1,7 @@
 const argon2 = require('argon2');
 const { ZeroAddress, JsonRpcProvider, Wallet, Contract, Transaction, isAddress, parseUnits } = require('ethers');
 
-module.exports = async ({ app, db, currentUser, CONFIG, qbtc }) => {
+module.exports = async ({ app, db, currentUser, CONFIG, qbtc, jobs }) => {
   const env = process.env;
   const fail = (message) => Object.assign(new Error(message), { statusCode: 400 });
   const provider = env.POLYGON_RPC_URL && new JsonRpcProvider(env.POLYGON_RPC_URL);
@@ -69,8 +69,12 @@ module.exports = async ({ app, db, currentUser, CONFIG, qbtc }) => {
     return tx(async (c, post) => {
       const free = (await c.query("SELECT balance FROM accounts WHERE user_id=$1 AND asset=$2 AND kind='available' FOR UPDATE", [user.id, asset])).rows[0];
       if (BigInt(free.balance) < units) throw fail('Insufficient balance');
-      const w = (await c.query('INSERT INTO withdrawals(user_id,chain,asset,to_address,amount,fee,request_id) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *',
-        [user.id, cfg.chain, asset, to, String(units), String(fee), requestId])).rows[0];
+      // Manual review when the last 24 hours plus this request go above the limit
+      const limit = (await c.query('SELECT value FROM settings WHERE key=$1', [`limit_${asset}`])).rows[0].value;
+      const day = (await c.query("SELECT COALESCE(SUM(amount),0) AS v FROM withdrawals WHERE user_id=$1 AND asset=$2 AND status<>'failed' AND created_at>now()-interval '24 hours'", [user.id, asset])).rows[0].v;
+      const review = BigInt(day) + units > parseUnits(limit, cfg.decimals);
+      const w = (await c.query('INSERT INTO withdrawals(user_id,chain,asset,to_address,amount,fee,request_id,review) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *',
+        [user.id, cfg.chain, asset, to, String(units), String(fee), requestId, review])).rows[0];
       await post('lock', w, [[user.id, 'available', -units], [user.id, 'locked', units]]);
       return { id: w.id };
     });
@@ -86,7 +90,7 @@ module.exports = async ({ app, db, currentUser, CONFIG, qbtc }) => {
       // One at a time per chain; anything stuck in "sending" needs the admin
       const busy = await db.query("SELECT 1 FROM withdrawals WHERE chain=$1 AND status IN ('sending','broadcast')", [chain]);
       if (busy.rows[0] || (chain === 'polygon' && !token)) continue;
-      const next = (await db.query("SELECT id FROM withdrawals WHERE chain=$1 AND status='pending' AND (approved OR (SELECT value FROM settings WHERE key='withdrawals_manual')='false') ORDER BY updated_at LIMIT 1", [chain])).rows[0];
+      const next = (await db.query("SELECT id FROM withdrawals WHERE chain=$1 AND status='pending' AND (approved OR (NOT review AND (SELECT value FROM settings WHERE key='withdrawals_manual')='false')) ORDER BY updated_at LIMIT 1", [chain])).rows[0];
       const w = next && (await set(next.id, 'pending', 'sending', null, null)).rows[0];
       if (!w) continue;
       const net = BigInt(w.amount) - BigInt(w.fee);
@@ -154,6 +158,7 @@ module.exports = async ({ app, db, currentUser, CONFIG, qbtc }) => {
       try {
         await send();
         await confirm();
+        await jobs(); // same lock, so the hot wallet never sends two things at once
       } finally {
         await c.query('SELECT pg_advisory_unlock(2)');
       }

@@ -126,8 +126,8 @@ async function main() {
 
   app.get('/api/history', async (req) => {
     const user = await currentUser(req);
-    return (await db.query(`SELECT 'deposit' AS type,asset,txid,amount,confirmations,status,created_at FROM deposits WHERE user_id=$1 UNION ALL SELECT 'withdraw',asset,COALESCE(txid,to_address),amount,0,status,created_at FROM withdrawals WHERE user_id=$1 ORDER BY created_at DESC LIMIT 50`, [user.id])).rows
-      .map((d) => ({ ...d, amount: Number(d.amount) / 10 ** CONFIG[d.asset].decimals }));
+    return (await db.query(`SELECT 'deposit' AS type,asset,txid,NULL AS to_address,amount,0 AS fee,confirmations,status,created_at,false AS manual FROM deposits WHERE user_id=$1 UNION ALL SELECT 'withdraw',asset,txid,to_address,amount,fee,0,status,created_at,status='pending' AND NOT approved AND (review OR (SELECT value FROM settings WHERE key='withdrawals_manual')='true') FROM withdrawals WHERE user_id=$1 ORDER BY created_at DESC LIMIT 50`, [user.id])).rows
+      .map((d) => ({ ...d, fee: Number(d.fee) / 10 ** CONFIG[d.asset].decimals, explorer: d.txid && (d.asset === 'USDT' ? env.EXPLORER_POLYGON || 'https://amoy.polygonscan.com/tx/' : env.EXPLORER_QBTC || 'https://explorer.qbtc-core.org/tx/') + d.txid, amount: Number(d.amount) / 10 ** CONFIG[d.asset].decimals }));
   });
 
   app.post('/api/logout', async (req, reply) => {
@@ -147,7 +147,8 @@ async function main() {
 
   await require('./trade')({ app, db, currentUser });
   await require('./stats')({ db, qbtc, log: app.log });
-  await require('./withdraw')({ app, db, currentUser, CONFIG, qbtc });
+  const jobs = await require('./sweep')({ db, CONFIG, log: app.log });
+  await require('./withdraw')({ app, db, currentUser, CONFIG, qbtc, jobs });
   await app.listen({ port: 3000, host: '0.0.0.0' });
   require('./worker')({ db, CONFIG, qbtc, log: app.log });
 }

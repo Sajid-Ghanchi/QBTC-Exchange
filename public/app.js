@@ -123,12 +123,13 @@ async function renderHistory() {
   const items = [...await api('/api/history'), ...trades].sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
     .filter((i) => historyFilter === 'all' || i.type === historyFilter);
   const label = { credited: 'Completed', confirmed: 'Completed', pending: 'Pending', sending: 'Processing', broadcast: 'Sent', failed: 'Failed' };
-  $('history-list').innerHTML = items.map((i) => i.type === 'trade' ? `<div class="glass-card p-4 text-sm text-white"><b>${i.side.toUpperCase()} ${i.qty} QBTC @ ${i.price} USDT</b><div class="text-xs text-slate-400">Fee ${i.fee} ${i.side === 'buy' ? 'QBTC' : 'USDT'} · ${new Date(i.created_at).toLocaleString('en-IN')}</div></div>` : `<div class="glass-card p-4 flex justify-between gap-3">
+  shownItems = items;
+  $('history-list').innerHTML = items.map((i) => i.type === 'trade' ? `<div class="glass-card p-4 text-sm text-white"><b>${i.side.toUpperCase()} ${i.qty} QBTC @ ${i.price} USDT</b><div class="text-xs text-slate-400">Fee ${i.fee} ${i.fee_asset} · ${new Date(i.created_at).toLocaleString('en-IN')}</div></div>` : `<div onclick="showTx(${items.indexOf(i)})" class="glass-card p-4 flex justify-between gap-3 cursor-pointer">
     <div class="min-w-0"><div class="text-sm font-bold text-white">${i.asset} ${i.type === 'deposit' ? 'Deposit' : 'Withdrawal'}</div>
       <div class="text-xs text-slate-400">${new Date(i.created_at).toLocaleString('en-IN')}</div>
-      <div class="text-xs text-slate-500 truncate">${i.txid}</div></div>
+      <div class="text-xs text-slate-500 truncate">${i.txid || i.to_address}</div></div>
     <div class="text-right shrink-0"><div class="text-sm font-extrabold text-neonGreen">${i.type === 'deposit' ? '+' : '-'}${i.amount} ${i.asset}</div>
-      <div class="text-xs ${['credited', 'confirmed'].includes(i.status) ? 'text-neonGreen' : 'text-amber-400'}">${i.type === 'deposit' && i.status === 'failed' ? 'Below minimum' : label[i.status]}${i.type === 'deposit' && i.status === 'pending' ? ` (${i.confirmations}/${me.config[i.asset].confirmations})` : ''}</div></div></div>`).join('')
+      <div class="text-xs ${['credited', 'confirmed'].includes(i.status) ? 'text-neonGreen' : 'text-amber-400'}">${i.manual ? 'Waiting for manual approval' : i.type === 'deposit' && i.status === 'failed' ? 'Below minimum' : i.status === 'refunded' ? 'Refunded' : label[i.status]}${i.type === 'deposit' && i.status === 'pending' ? ` (${i.confirmations}/${me.config[i.asset].confirmations})` : ''}</div></div></div>`).join('')
     || '<div class="glass-card p-6 text-center text-sm text-slate-400">No transactions yet.</div>';
 }
 
@@ -199,15 +200,15 @@ function syncTrade(source) {
   const amount = Number(fromUnits(qty, 8));
   const approx = limit ? '' : '≈ ';
   $('trade-summary').innerHTML = !price ? (limit ? 'Enter a price' : 'No orders in the book right now') : buy
-    ? `You pay: <b>${approx}${fix(pay)} USDT</b><br>Fee 0.1%: ${fix(amount / 1000)} QBTC<br>You receive: <b class="text-neonGreen">${approx}${fix(amount * 0.999)} QBTC</b>`
-    : `You sell: <b>${approx}${fix(amount)} QBTC</b><br>Fee 0.1%: ${fix(pay / 1000)} USDT<br>You receive: <b class="text-neonGreen">${approx}${fix(pay * 0.999)} USDT</b>`;
+    ? `Order value: ${approx}${fix(pay)} USDT<br>Fee 0.1%: ${fix(pay / 1000)} USDT<br>You pay: <b>${approx}${fix(pay * 1.001)} USDT</b><br>You receive: <b class="text-neonGreen">${approx}${fix(amount)} QBTC</b>`
+    : `Order amount: ${fix(amount)} QBTC<br>Fee 0.1%: ${fix(amount / 1000)} QBTC<br>You pay: <b>${fix(amount * 1.001)} QBTC</b><br>You receive: <b class="text-neonGreen">${approx}${fix(pay)} USDT</b>`;
 }
 function setPercent(percent) {
   if (tradeSide === 'buy') {
-    $('trade-total-input').value = fromUnits(toUnits(me.balances.USDT.toFixed(6), 6) * BigInt(percent) / 100n, 6);
+    $('trade-total-input').value = fromUnits(toUnits(me.balances.USDT.toFixed(6), 6) * BigInt(percent) * 10n / 1001n, 6);
     syncTrade('total');
   } else {
-    $('trade-amount-input').value = fromUnits(toUnits(me.balances.QBTC.toFixed(8), 8) * BigInt(percent) / 100n, 8);
+    $('trade-amount-input').value = fromUnits(toUnits(me.balances.QBTC.toFixed(8), 8) * BigInt(percent) * 10n / 1001n, 8);
     syncTrade('qty');
   }
 }
@@ -382,7 +383,7 @@ window.addEventListener('DOMContentLoaded', () => {
   $('trade-amount-input').placeholder = 'Quantity (QBTC)';
   $('screen-withdraw').querySelector('[onclick="simulateQrScan()"]')?.remove();
   $('screen-trade').children[0].insertAdjacentHTML('afterend', `<div class="rounded-2xl border border-sky-400 bg-blue-500/15 p-3 text-xs text-white">
-    <b class="text-sm">Trading fee: 0.1% for buyer and 0.1% for seller</b><br>Buyer pays in the QBTC received, seller pays in the USDT received.</div>`);
+    <b class="text-sm">Trading fee: 0.1% for buyer and 0.1% for seller</b><br>Buyer pays the fee in USDT on top of the order. Seller pays it in QBTC on top of the order.</div>`);
 });
 
 const originalTradeSide = setTradeSide;
@@ -404,3 +405,22 @@ window.addEventListener('DOMContentLoaded', () => {
   $('trade-amount-input').addEventListener('input', () => syncTrade('qty'));
   $('trade-total-input').addEventListener('input', () => syncTrade('total'));
 });
+
+let shownItems = [];
+function showTx(n) {
+  const i = shownItems[n];
+  document.body.insertAdjacentHTML('beforeend', `<div id="tx-modal" class="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-5">
+    <div class="glass-card p-5 w-full max-w-sm space-y-3 text-xs text-white"><div class="text-base font-extrabold">Transaction Details</div><div id="tx-rows" class="space-y-2"></div>
+    ${i.explorer ? `<a href="${encodeURI(i.explorer)}" target="_blank" rel="noopener noreferrer" class="btn-neon-blue block text-center py-3 rounded-full font-bold">View on Blockchain</a>` : ''}
+    <button onclick="$('tx-modal').remove()" class="w-full text-slate-300">Close</button></div></div>`);
+  const rows = { Type: i.type === 'deposit' ? 'Deposit' : 'Withdrawal', Amount: `${i.amount} ${i.asset}`,
+    Fee: i.type === 'withdraw' ? `${i.fee} ${i.asset}` : '', To: i.to_address, 'Transaction ID': i.txid || 'Not sent yet',
+    Status: i.manual ? 'Waiting for manual approval' : i.status, Date: new Date(i.created_at).toLocaleString('en-IN') };
+  for (const [name, value] of Object.entries(rows)) {
+    if (!value) continue;
+    const row = document.createElement('div');
+    row.innerHTML = `<div class="text-slate-400">${name}</div><b class="break-all"></b>`;
+    row.lastChild.textContent = value;
+    $('tx-rows').append(row);
+  }
+}

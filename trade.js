@@ -18,6 +18,8 @@ function check(qty, limit) {
   if (value > 10n ** 15n) throw fail('Order is too large');
 }
 
+const withFee = (x) => x + x / 1000n;
+
 async function post(c, type, reference, lines) {
   const j = (await c.query('INSERT INTO journal(type,reference) VALUES($1,$2) RETURNING id', [type, reference])).rows[0].id;
   for (const [user, asset, kind, amount] of lines) {
@@ -45,6 +47,23 @@ module.exports = async ({ app, db, currentUser }) => {
     await boot.query('COMMIT');
   } finally {
     boot.release();
+  }
+
+  // Fees moved to the other side: cancel old open orders once (their locks had no fee)
+  await db.query('ALTER TABLE trades ADD COLUMN IF NOT EXISTS fee_style INTEGER NOT NULL DEFAULT 1');
+  const m = await db.connect();
+  try {
+    await m.query('BEGIN');
+    if ((await m.query("INSERT INTO settings VALUES('fee_style','2') ON CONFLICT DO NOTHING")).rowCount) {
+      for (const o of (await m.query("SELECT * FROM orders WHERE status='open' FOR UPDATE")).rows) {
+        const amount = BigInt(o.locked);
+        if (amount > 0n) await post(m, 'unlock', `order:${o.id}`, move(o.user_id, o.side === 'buy' ? 'USDT' : 'QBTC', 'locked', 'available', amount));
+        await m.query("UPDATE orders SET status='cancelled', locked=0 WHERE id=$1", [o.id]);
+      }
+    }
+    await m.query('COMMIT');
+  } finally {
+    m.release();
   }
 
   // One trading action at a time: simple and safe for a small exchange
@@ -75,7 +94,7 @@ module.exports = async ({ app, db, currentUser }) => {
         [user.id, side, type, limit && String(limit), String(qty)])).rows[0];
       let locked = 0n;
       if (limit !== null) {
-        locked = buy ? qty * limit / COST : qty;
+        locked = withFee(buy ? qty * limit / COST : qty);
         await post(c, 'lock', `order:${o.id}`, move(user.id, buy ? 'USDT' : 'QBTC', 'available', 'locked', locked));
       }
       let left = qty;
@@ -90,7 +109,8 @@ module.exports = async ({ app, db, currentUser }) => {
         if (limit === null) {
           const asset = buy ? 'USDT' : 'QBTC';
           const free = BigInt((await c.query("SELECT balance FROM accounts WHERE user_id=$1 AND asset=$2 AND kind='available'", [user.id, asset])).rows[0].balance);
-          const max = buy ? free * COST / p : free;
+          const spend = free * 1000n / 1001n; // keep room for the fee
+          const max = buy ? spend * COST / p : spend;
           if (max < q) q = max;
           if (budget !== null && budget * COST / p < q) q = budget * COST / p;
         }
@@ -103,7 +123,7 @@ module.exports = async ({ app, db, currentUser }) => {
         }
         if (limit === null) {
           const asset = buy ? 'USDT' : 'QBTC';
-          const need = buy ? q * p / COST : q;
+          const need = withFee(buy ? q * p / COST : q);
           await post(c, 'lock', `order:${o.id}:${n}`, move(user.id, asset, 'available', 'locked', need));
           locked += need;
         }
@@ -111,19 +131,19 @@ module.exports = async ({ app, db, currentUser }) => {
         if (budget !== null) budget -= cost;
         const buyer = buy ? user.id : m.user_id;
         const seller = buy ? m.user_id : user.id;
-        const feeQ = q / 1000n; // 0.1% from what the buyer receives
-        const feeU = cost / 1000n; // 0.1% from what the seller receives
-        const t = (await c.query(`INSERT INTO trades(buy_order_id,sell_order_id,price,quantity,buyer_fee,seller_fee)
-          VALUES($1,$2,$3,$4,$5,$6) RETURNING id`, [buy ? o.id : m.id, buy ? m.id : o.id, String(p), String(q), String(feeQ), String(feeU)])).rows[0];
+        const feeU = cost / 1000n; // buyer pays 0.1% extra in USDT
+        const feeQ = q / 1000n; // seller pays 0.1% extra in QBTC
+        const t = (await c.query(`INSERT INTO trades(buy_order_id,sell_order_id,price,quantity,buyer_fee,seller_fee,fee_style)
+          VALUES($1,$2,$3,$4,$5,$6,2) RETURNING id`, [buy ? o.id : m.id, buy ? m.id : o.id, String(p), String(q), String(feeU), String(feeQ)])).rows[0];
         await post(c, 'trade', `trade:${t.id}`, [
-          [buyer, 'USDT', 'locked', -cost], [seller, 'USDT', 'available', cost - feeU], [null, 'USDT', 'fees', feeU],
-          [seller, 'QBTC', 'locked', -q], [buyer, 'QBTC', 'available', q - feeQ], [null, 'QBTC', 'fees', feeQ]]);
-        const makerUsed = m.side === 'buy' ? cost : q;
+          [buyer, 'USDT', 'locked', -cost - feeU], [seller, 'USDT', 'available', cost], [null, 'USDT', 'fees', feeU],
+          [seller, 'QBTC', 'locked', -q - feeQ], [buyer, 'QBTC', 'available', q], [null, 'QBTC', 'fees', feeQ]]);
+        const makerUsed = m.side === 'buy' ? cost + feeU : q + feeQ;
         const done = q === open;
         await c.query('UPDATE orders SET filled=filled+$2, locked=locked-$3, status=$4 WHERE id=$1',
           [m.id, String(q), String(makerUsed), done ? 'filled' : 'open']);
         if (done) await release(c, m, BigInt(m.locked) - makerUsed);
-        locked -= buy ? cost : q;
+        locked -= buy ? cost + feeU : q + feeQ;
         left -= q;
       }
       const best = (await c.query(`SELECT 1 FROM orders WHERE status='open' AND user_id=$1 AND side=$2 AND id<>$3
@@ -187,7 +207,8 @@ module.exports = async ({ app, db, currentUser }) => {
       orders: await rows(`SELECT id,side,price/1e8::float8 AS price,quantity/1e8::float8 AS qty,filled/1e8::float8 AS filled
         FROM orders WHERE user_id=$1 AND status='open' ORDER BY id DESC`, [user.id]),
       history: await rows(`SELECT t.id,o.side,t.price/1e8::float8 AS price,t.quantity/1e8::float8 AS qty,t.created_at,
-        CASE WHEN o.side='buy' THEN t.buyer_fee/1e8::float8 ELSE t.seller_fee/1e6::float8 END AS fee
+        CASE WHEN o.side='buy' THEN t.buyer_fee/(CASE t.fee_style WHEN 2 THEN 1e6 ELSE 1e8 END)::float8 ELSE t.seller_fee/(CASE t.fee_style WHEN 2 THEN 1e8 ELSE 1e6 END)::float8 END AS fee,
+        CASE WHEN (o.side='buy')=(t.fee_style=2) THEN 'USDT' ELSE 'QBTC' END AS fee_asset
         FROM trades t JOIN orders o ON o.id IN (t.buy_order_id,t.sell_order_id) WHERE o.user_id=$1 ORDER BY t.id DESC LIMIT 50`, [user.id]),
     };
   });
