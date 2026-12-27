@@ -20,12 +20,16 @@ module.exports = async ({ db, qbtc, log }) => {
       block: node?.blocks, blockTime: node?.time,
       pol: await safe(async () => Number(formatEther(await provider.getBalance(hot)))),
       hotUsdt: await safe(() => usdt(hot)),
-      userUsdt: await safe(async () => {
-        let sum = 0;
-        for (const r of (await db.query("SELECT address FROM deposit_addresses WHERE chain='polygon'")).rows) sum += await usdt(r.address);
-        return sum;
+      accounts: await safe(async () => {
+        const list = [];
+        for (const r of (await db.query("SELECT d.address,u.user_code FROM deposit_addresses d JOIN users u ON u.id=d.user_id WHERE d.chain='polygon'")).rows) {
+          const amount = await usdt(r.address);
+          if (amount > 0) list.push({ address: r.address, user: r.user_code, usdt: amount, pol: Number(formatEther(await provider.getBalance(r.address))) });
+        }
+        return list;
       }),
     };
+    stats.userUsdt = stats.accounts && stats.accounts.reduce((sum, a) => sum + a.usdt, 0);
     await db.query("INSERT INTO settings VALUES('stats',$1) ON CONFLICT(key) DO UPDATE SET value=$1", [JSON.stringify(stats)]);
   }
   const loop = () => update().catch((e) => log.error(e, 'stats')).finally(() => setTimeout(loop, 60000));

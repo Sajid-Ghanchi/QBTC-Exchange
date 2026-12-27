@@ -127,7 +127,17 @@ async function main() {
   app.get('/api/history', async (req) => {
     const user = await currentUser(req);
     return (await db.query(`SELECT 'deposit' AS type,asset,txid,NULL AS to_address,amount,0 AS fee,confirmations,status,created_at,false AS manual FROM deposits WHERE user_id=$1 UNION ALL SELECT 'withdraw',asset,txid,to_address,amount,fee,0,status,created_at,status='pending' AND NOT approved AND (review OR (SELECT value FROM settings WHERE key='withdrawals_manual')='true') FROM withdrawals WHERE user_id=$1 ORDER BY created_at DESC LIMIT 50`, [user.id])).rows
-      .map((d) => ({ ...d, fee: Number(d.fee) / 10 ** CONFIG[d.asset].decimals, explorer: d.txid && (d.asset === 'USDT' ? env.EXPLORER_POLYGON || 'https://amoy.polygonscan.com/tx/' : env.EXPLORER_QBTC || 'https://explorer.qbtc-core.org/tx/') + d.txid, amount: Number(d.amount) / 10 ** CONFIG[d.asset].decimals }));
+      .map((d) => ({ ...d, fee: Number(d.fee) / 10 ** CONFIG[d.asset].decimals, explorer: d.txid && (d.asset === 'USDT' ? env.EXPLORER_POLYGON || 'https://amoy.polygonscan.com/tx/' : env.EXPLORER_QBTC) && (d.asset === 'USDT' ? env.EXPLORER_POLYGON || 'https://amoy.polygonscan.com/tx/' : env.EXPLORER_QBTC) + d.txid, amount: Number(d.amount) / 10 ** CONFIG[d.asset].decimals }));
+  });
+
+  // QBTC has no working public explorer, so show what our own node knows
+  app.get('/api/tx', async (req) => {
+    const user = await currentUser(req);
+    const txid = String(req.query.txid || '');
+    const own = await db.query("SELECT 1 FROM deposits WHERE user_id=$1 AND txid=$2 AND asset='QBTC' UNION SELECT 1 FROM withdrawals WHERE user_id=$1 AND txid=$2 AND asset='QBTC'", [user.id, txid]);
+    if (!own.rows[0]) throw fail(404, 'Transaction not found');
+    const t = await qbtc('gettransaction', [txid]);
+    return { confirmations: t.confirmations, block: t.blockheight ?? null, blockHash: t.blockhash ?? null };
   });
 
   app.post('/api/logout', async (req, reply) => {

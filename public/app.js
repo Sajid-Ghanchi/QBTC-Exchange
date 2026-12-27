@@ -328,7 +328,7 @@ function updateWithdrawSummary() {
   const amount = Number($('wd-amount-input').value) || 0;
   $('wd-fee-text').textContent = `${fee} ${wdCoin}`;
   if (!$('wd-fee-help')) $('wd-fee-text').parentElement.insertAdjacentHTML('afterend', '<p id="wd-fee-help" class="text-[11px] text-slate-300 leading-relaxed py-1"></p>');
-  $('wd-fee-help').textContent = `A fixed fee of ${fee} ${wdCoin} is taken from the amount you enter. Example: withdraw 10 ${wdCoin} and ${+(10 - fee).toFixed(8)} ${wdCoin} reaches your wallet. There is no minimum limit; the amount only has to be more than the fee.`;
+  $('wd-fee-help').textContent = `Withdrawals above ${me.config[wdCoin].reviewLimit} ${wdCoin} in 24 hours need manual approval. A fixed fee of ${fee} ${wdCoin} is taken from the amount you enter. Example: withdraw 10 ${wdCoin} and ${+(10 - fee).toFixed(8)} ${wdCoin} reaches your wallet. There is no minimum limit; the amount only has to be more than the fee.`;
   $('wd-receive-text').textContent = `${+Math.max(0, amount - fee).toFixed(8)} ${wdCoin}`;
 }
 function setWithdrawMax() {
@@ -422,5 +422,13 @@ function showTx(n) {
     row.innerHTML = `<div class="text-slate-400">${name}</div><b class="break-all"></b>`;
     row.lastChild.textContent = value;
     $('tx-rows').append(row);
+  }
+  if (i.asset === 'QBTC' && i.txid) {
+    api(`/api/tx?txid=${encodeURIComponent(i.txid)}`).then((t) => {
+      const info = document.createElement('div');
+      info.className = 'rounded-xl border border-blue-500/45 p-3 space-y-1 break-all';
+      info.textContent = `Verified by QBTC node · Confirmations: ${t.confirmations} · Block: ${t.block ?? 'waiting'} ${t.blockHash ?? ''}`;
+      $('tx-rows')?.append(info);
+    }).catch((e) => showToast(e.message, true));
   }
 }

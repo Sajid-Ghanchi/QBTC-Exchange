@@ -10,11 +10,14 @@ module.exports = async ({ db, CONFIG, log }) => {
       deposit_id BIGINT, to_address TEXT NOT NULL, amount BIGINT, pol TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
       gas_tx TEXT, gas_raw TEXT, txid TEXT, raw_tx TEXT, error TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
   await db.query(`INSERT INTO settings VALUES ('fee_QBTC','0.5'),('fee_USDT','0.1'),('limit_QBTC','10000'),('limit_USDT','100'),
-    ('sweep_pol','0.01'),('sweep_min','5'),('sweep_now','false') ON CONFLICT DO NOTHING`);
+    ('sweep_pol','0.01'),('sweep_min','1'),('sweep_now','false'),('sweep_auto','true'),('confirm_QBTC','12'),('backend_beat','0') ON CONFLICT DO NOTHING`);
+  if ((await db.query("INSERT INTO settings VALUES('sweep_min_v2','1') ON CONFLICT DO NOTHING")).rowCount) await db.query("UPDATE settings SET value='1' WHERE key='sweep_min'");
   const get = async () => Object.fromEntries((await db.query('SELECT key,value FROM settings')).rows.map((r) => [r.key, r.value]));
   const reload = async () => {
     const s = await get();
-    for (const a of ['QBTC', 'USDT']) CONFIG[a].withdrawFee = Number(s[`fee_${a}`]);
+    for (const a of ['QBTC', 'USDT']) Object.assign(CONFIG[a], { withdrawFee: Number(s[`fee_${a}`]), reviewLimit: Number(s[`limit_${a}`]) });
+    CONFIG.QBTC.confirmations = Number(s.confirm_QBTC);
+    await db.query("UPDATE settings SET value=$1 WHERE key='backend_beat'", [String(Date.now())]);
   };
   await reload();
   setInterval(() => reload().catch((e) => log.error(e)), 10000);
@@ -50,7 +53,11 @@ module.exports = async ({ db, CONFIG, log }) => {
       if (ok && job.deposit_id) await db.query("UPDATE deposits SET status='refunded' WHERE id=$1 AND status='failed'", [job.deposit_id]);
       return;
     }
-    if (job.gas_tx && !(await mined(job.gas_tx, job.gas_raw))) return;
+    if (job.gas_tx) {
+      const ok = await mined(job.gas_tx, job.gas_raw);
+      if (ok === false) return set(job.id, { status: 'failed', error: 'Gas transfer failed' });
+      if (ok === null) return;
+    }
     const wallet = child(job.child);
     if (wallet.address !== job.address) throw new Error('EVM_MNEMONIC does not match EVM_XPUB');
     let amount = job.amount && BigInt(job.amount);
@@ -72,9 +79,9 @@ module.exports = async ({ db, CONFIG, log }) => {
   let lastScan = 0;
   return async function jobs() {
     if (!hot || !env.EVM_MNEMONIC) return;
-    let job = (await db.query("SELECT * FROM chain_jobs WHERE status='active' ORDER BY id LIMIT 1")).rows[0];
+    let job = (await db.query("SELECT * FROM chain_jobs WHERE status='active' ORDER BY updated_at LIMIT 1")).rows[0];
     const s = await get();
-    if (!job && (s.sweep_now === 'true' || Date.now() - lastScan > 300000)) {
+    if (!job && (s.sweep_now === 'true' || (s.sweep_auto === 'true' && Date.now() - lastScan > 60000))) {
       lastScan = Date.now();
       const rows = (await db.query(`SELECT a.address,a.child_index,COALESCE(SUM(d.amount) FILTER (WHERE d.status='failed'),0) AS held FROM deposit_addresses a
         LEFT JOIN deposits d ON d.user_id=a.user_id AND d.chain=a.chain WHERE a.chain='polygon'
@@ -98,5 +105,6 @@ module.exports = async ({ db, CONFIG, log }) => {
     }
     if (!isAddress(job.to_address)) return set(job.id, { status: 'failed', error: 'Bad address' });
     await step(job).catch((e) => set(job.id, { error: String(e.shortMessage || e.message).slice(0, 200) }));
+    await db.query('UPDATE chain_jobs SET updated_at=now() WHERE id=$1', [job.id]); // rotate the queue
   };
 };
