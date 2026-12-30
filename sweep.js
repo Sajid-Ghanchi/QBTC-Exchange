@@ -10,12 +10,12 @@ module.exports = async ({ db, CONFIG, log }) => {
       deposit_id BIGINT, to_address TEXT NOT NULL, amount BIGINT, pol TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
       gas_tx TEXT, gas_raw TEXT, txid TEXT, raw_tx TEXT, error TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
   await db.query(`INSERT INTO settings VALUES ('fee_QBTC','0.5'),('fee_USDT','0.1'),('limit_QBTC','10000'),('limit_USDT','100'),
-    ('sweep_pol','0.01'),('sweep_min','1'),('sweep_now','false'),('sweep_auto','true'),('confirm_QBTC','12'),('backend_beat','0') ON CONFLICT DO NOTHING`);
+    ('sweep_pol','0.01'),('sweep_min','1'),('sweep_now','false'),('sweep_auto','true'),('confirm_QBTC','12'),('backend_beat','0'),('min_QBTC','20'),('min_USDT','2') ON CONFLICT DO NOTHING`);
   if ((await db.query("INSERT INTO settings VALUES('sweep_min_v2','1') ON CONFLICT DO NOTHING")).rowCount) await db.query("UPDATE settings SET value='1' WHERE key='sweep_min'");
   const get = async () => Object.fromEntries((await db.query('SELECT key,value FROM settings')).rows.map((r) => [r.key, r.value]));
   const reload = async () => {
     const s = await get();
-    for (const a of ['QBTC', 'USDT']) Object.assign(CONFIG[a], { withdrawFee: Number(s[`fee_${a}`]), reviewLimit: Number(s[`limit_${a}`]) });
+    for (const a of ['QBTC', 'USDT']) Object.assign(CONFIG[a], { withdrawFee: Number(s[`fee_${a}`]), reviewLimit: Number(s[`limit_${a}`]), minDeposit: Number(s[`min_${a}`]) });
     CONFIG.QBTC.confirmations = Number(s.confirm_QBTC);
     await db.query("UPDATE settings SET value=$1 WHERE key='backend_beat'", [String(Date.now())]);
   };

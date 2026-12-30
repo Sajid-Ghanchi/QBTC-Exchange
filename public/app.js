@@ -178,30 +178,55 @@ const fromUnits = (n, d) => {
 };
 let lastEdit = 'qty';
 
-// Keeps Amount, Total and the order summary in step
+// Any two of Price, Amount and Total fill the third
+let recent = ['price', 'qty'];
 function syncTrade(source) {
+  if (source) recent = [source, ...recent.filter((x) => x !== source)];
   if (source === 'qty' || source === 'total') lastEdit = source;
   const buy = tradeSide === 'buy';
-  const levels = buy ? market.asks : market.bids;
   const limit = tradeType === 'limit';
-  const price = limit ? toUnits($('trade-price-input').value, 8) : toUnits((levels[0]?.price || 0).toFixed(8), 8);
-  let qty = toUnits($('trade-amount-input').value, 8);
-  let total = toUnits($('trade-total-input').value, 6);
-  if (price > 0n) {
-    if (lastEdit === 'total') {
-      qty = total * 10n ** 10n / price;
-      $('trade-amount-input').value = total ? fromUnits(qty, 8) : '';
-    } else {
-      total = qty * price / 10n ** 10n;
-      $('trade-total-input').value = qty ? fromUnits(total, 6) : '';
+  const box = { price: $('trade-price-input'), qty: $('trade-amount-input'), total: $('trade-total-input') };
+  box.price.disabled = !limit;
+  let price = limit ? toUnits(box.price.value, 8) : 0n;
+  let qty = toUnits(box.qty.value, 8);
+  let total = toUnits(box.total.value, 6);
+  let note = '';
+  if (limit) {
+    const target = ['price', 'qty', 'total'].find((x) => !recent.slice(0, 2).includes(x));
+    if (target === 'total' && price && qty) box.total.value = fromUnits((total = qty * price / 10n ** 10n), 6);
+    if (target === 'qty' && price && total) box.qty.value = fromUnits((qty = total * 10n ** 10n / price), 8);
+    if (target === 'price' && qty && total) box.price.value = fromUnits((price = total * 10n ** 10n / qty), 8);
+  } else {
+    // Market order: walk the book from the best price, like a real exchange
+    const levels = buy ? market.asks : market.bids;
+    const byTotal = lastEdit === 'total';
+    let need = Number(fromUnits(byTotal ? total : qty, byTotal ? 6 : 8));
+    let gotQty = 0;
+    let gotTotal = 0;
+    for (const level of levels) {
+      const take = Math.min(level.qty, byTotal ? need / level.price : need);
+      gotQty += take;
+      gotTotal += take * level.price;
+      need -= byTotal ? take * level.price : take;
+      if (need <= 1e-9) break;
+    }
+    qty = toUnits(gotQty.toFixed(8), 8);
+    total = toUnits(gotTotal.toFixed(6), 6);
+    (byTotal ? box.qty : box.total).value = gotQty ? fromUnits(byTotal ? qty : total, byTotal ? 8 : 6) : '';
+    if (gotQty) {
+      const average = gotTotal / gotQty;
+      note = `Average price ≈ ${fix(+average.toFixed(8))} USDT`;
+      if (Math.abs(average / levels[0].price - 1) > 0.02) note += '<br><b class="text-amber-300">⚠️ Price moves more than 2% for this size</b>';
+      if (need > 1e-6) note += '<br><b class="text-amber-300">Not enough orders: the rest will be cancelled</b>';
     }
   }
   const pay = Number(fromUnits(total, 6));
   const amount = Number(fromUnits(qty, 8));
   const approx = limit ? '' : '≈ ';
-  $('trade-summary').innerHTML = !price ? (limit ? 'Enter a price' : 'No orders in the book right now') : buy
-    ? `Order value: ${approx}${fix(pay)} USDT<br>Fee 0.1%: ${fix(pay / 1000)} USDT<br>You pay: <b>${approx}${fix(pay * 1.001)} USDT</b><br>You receive: <b class="text-neonGreen">${approx}${fix(amount)} QBTC</b>`
-    : `Order amount: ${fix(amount)} QBTC<br>Fee 0.1%: ${fix(amount / 1000)} QBTC<br>You pay: <b>${fix(amount * 1.001)} QBTC</b><br>You receive: <b class="text-neonGreen">${approx}${fix(pay)} USDT</b>`;
+  const empty = !limit && !(buy ? market.asks : market.bids).length;
+  $('trade-summary').innerHTML = empty ? 'No orders in the book. Use a limit order.' : !amount ? (limit ? 'Fill any two boxes' : 'Enter an amount or a total') : (buy
+    ? `Fee 0.1%: ${fix(pay / 1000)} USDT<br>You pay: <b>${approx}${fix(pay * 1.001)} USDT</b><br>You receive: <b class="text-neonGreen">${approx}${fix(amount)} QBTC</b>`
+    : `Fee 0.1%: ${fix(amount / 1000)} QBTC<br>You pay: <b>${approx}${fix(amount * 1.001)} QBTC</b><br>You receive: <b class="text-neonGreen">${approx}${fix(pay)} USDT</b>`) + (note ? '<br>' + note : '');
 }
 function setPercent(percent) {
   if (tradeSide === 'buy') {
@@ -217,24 +242,18 @@ function fillTradePrice(price) {
   $('trade-price-input').value = price.toFixed(8).replace(/\.?0+$/, '');
   syncTrade();
 }
+let bookView = 'both';
+function setBookView(view) { bookView = view; renderOrderBook(); }
 function renderOrderBook() {
-  const cell = (o, buy) => {
-    if (!o) return '<div></div>';
-    const values = [`<span class="text-slate-300">${fix(o.total)}</span>`, `<span class="text-white">${fix(o.qty)}</span>`,
-      `<b class="${buy ? 'text-neonGreen' : 'text-[#ff4d6d]'}">${fix(o.price)}</b>`];
-    if (!buy) values.reverse();
-    return `<div onclick="fillTradePrice(${o.price})" class="grid grid-cols-3 gap-1 cursor-pointer ${buy ? 'text-right' : ''}">${values.join('')}</div>`;
-  };
-  const head = (names) => `<div class="grid grid-cols-3 gap-1">${names.map((n) => `<span>${n}</span>`).join('')}</div>`;
-  const sum = (list, key) => fix(+list.reduce((a, o) => a + o[key], 0).toFixed(8));
-  const rows = Math.max(market.bids.length, market.asks.length);
-  $('book').innerHTML = `<div class="grid grid-cols-2 gap-3 text-[10px] tabular-nums">
-    <div class="text-right text-neonGreen font-bold">BUY ORDERS</div><div class="text-[#ff4d6d] font-bold">SELL ORDERS</div>
-    <div class="text-right text-slate-400">${head(['Total USDT', 'QBTC', 'Price'])}</div><div class="text-slate-400">${head(['Price', 'QBTC', 'Total USDT'])}</div>
-    ${Array.from({ length: rows }, (_, i) => cell(market.bids[i], true) + cell(market.asks[i], false)).join('')}
-    <div class="text-right border-t border-blue-500/30 pt-1 text-neonGreen">${sum(market.bids, 'total')} USDT · ${sum(market.bids, 'qty')} QBTC</div>
-    <div class="border-t border-blue-500/30 pt-1 text-[#ff4d6d]">${sum(market.asks, 'qty')} QBTC · ${sum(market.asks, 'total')} USDT</div></div>
-    ${rows ? '' : empty('No orders yet')}`;
+  if (!$('book')) return;
+  const row = (o, buy) => `<div onclick="fillTradePrice(${o.price})" class="grid grid-cols-3 py-1 cursor-pointer"><b class="${buy ? 'text-neonGreen' : 'text-[#ff4d6d]'}">${fix(o.price)}</b><span class="text-right text-white">${fix(o.qty)}</span><span class="text-right text-slate-300">${fix(o.total)}</span></div>`;
+  const size = bookView === 'both' ? 3 : 6;
+  const asks = bookView === 'buy' ? '' : market.asks.slice(0, size).reverse().map((o) => row(o, false)).join('') || empty('No sell orders');
+  const bids = bookView === 'sell' ? '' : market.bids.slice(0, size).map((o) => row(o, true)).join('') || empty('No buy orders');
+  const tab = (view, label, color) => `<button onclick="setBookView('${view}')" class="px-4 py-1.5 rounded-full border text-xs font-bold ${color} ${bookView === view ? 'bg-blue-500/30 border-sky-300' : 'border-blue-500/30'}">${label}</button>`;
+  $('book').innerHTML = `<div class="flex gap-2 mb-2">${tab('both', 'All', 'text-white')}${tab('buy', 'Buy', 'text-neonGreen')}${tab('sell', 'Sell', 'text-[#ff4d6d]')}</div>
+    <div class="grid grid-cols-3 text-xs text-slate-400 pb-1"><span>Price (USDT)</span><span class="text-right">QBTC</span><span class="text-right">Total (USDT)</span></div>
+    <div class="text-sm tabular-nums">${asks}${bookView === 'both' ? '<div class="border-t border-blue-500/40 my-1"></div>' : ''}${bids}</div>`;
 }
 async function loadMarket() {
   if (!me) return;
@@ -401,7 +420,7 @@ window.addEventListener('DOMContentLoaded', () => {
       <input id="trade-total-input" type="number" step="any" inputmode="decimal" placeholder="Spend or receive in USDT" class="bg-transparent text-white font-bold w-full outline-none"></div></label>
     <div class="grid grid-cols-4 gap-2 mt-2">${[25, 50, 75, 100].map((p) => `<button type="button" onclick="setPercent(${p})" class="py-1.5 rounded-full border border-blue-500/45 text-xs font-bold text-white">${p === 100 ? 'Max' : p + '%'}</button>`).join('')}</div>
     <div id="trade-summary" class="text-xs text-slate-300 mt-2 leading-relaxed"></div><div id="trade-locked" class="text-[11px] text-slate-400"></div>`);
-  $('trade-price-input').addEventListener('input', () => syncTrade());
+  $('trade-price-input').addEventListener('input', () => syncTrade('price'));
   $('trade-amount-input').addEventListener('input', () => syncTrade('qty'));
   $('trade-total-input').addEventListener('input', () => syncTrade('total'));
 });
@@ -432,3 +451,26 @@ function showTx(n) {
     }).catch((e) => showToast(e.message, true));
   }
 }
+
+// Deposit: show the rules first, then the address
+let depositAgreed = false;
+function renderGate() {
+  if (!me || !$('dep-gate')) return;
+  $('screen-deposit').classList.toggle('gated', !depositAgreed);
+  const line = (coin) => `<div class="grid grid-cols-2 py-4 border-t border-blue-500/30 text-2xl font-extrabold"><span>${coin}</span><span class="text-right text-neonGreen">${me.config[coin].minDeposit}</span></div>`;
+  $('dep-gate').innerHTML = depositAgreed ? '' : `<div class="rounded-2xl border-2 border-amber-400 bg-amber-500/15 p-4 text-sm font-bold text-white">⚠️ Send only QBTC on its native chain and only USDT on ${me.config.USDT.network}. Anything else is lost.</div>
+    <div class="glass-card p-5 text-white"><div class="text-xl font-extrabold text-center pb-3">Minimum Deposit</div>
+    <div class="grid grid-cols-2 pb-2 text-xs text-slate-400"><span>Coin</span><span class="text-right">Amount</span></div>${line('QBTC')}${line('USDT')}
+    <p class="text-xs text-amber-300 pt-3">Smaller deposits are NOT credited.</p></div>
+    ${button('I Agree — Show Address', 'agreeDeposit()')}`;
+}
+function agreeDeposit() { depositAgreed = true; renderGate(); renderDeposit(); }
+const plainDeposit = renderDeposit;
+renderDeposit = () => { plainDeposit(); renderGate(); };
+const plainNavigate = navigateTo;
+navigateTo = (screen) => { if (screen === 'deposit') depositAgreed = false; plainNavigate(screen); renderGate(); };
+window.addEventListener('DOMContentLoaded', () => {
+  document.head.insertAdjacentHTML('beforeend', '<style>.gated>*:not(#dep-gate):not(:first-child){display:none!important}#dep-gate{display:flex;flex-direction:column;gap:12px}</style>');
+  const screen = $('screen-deposit');
+  screen.children[0].insertAdjacentHTML('afterend', '<div id="dep-gate"></div>');
+});

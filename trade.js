@@ -199,7 +199,7 @@ module.exports = async ({ app, db, currentUser }) => {
     const user = await currentUser(req);
     const rows = async (sql, args) => (await db.query(sql, args)).rows;
     const side = (s, dir) => rows(`SELECT price/1e8::float8 AS price, SUM(quantity-filled)/1e8::float8 AS qty, (SUM((quantity-filled)::numeric*price)/1e16)::float8 AS total FROM orders
-      WHERE status='open' AND side=$1 GROUP BY price ORDER BY orders.price ${dir} LIMIT 6`, [s]);
+      WHERE status='open' AND side=$1 GROUP BY price ORDER BY orders.price ${dir} LIMIT 50`, [s]);
     return {
       asks: await side('sell', 'ASC'), bids: await side('buy', 'DESC'),
       trades: await rows(`SELECT t.price/1e8::float8 AS price, t.quantity/1e8::float8 AS qty, t.created_at,

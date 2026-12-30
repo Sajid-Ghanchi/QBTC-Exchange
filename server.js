@@ -3,7 +3,7 @@ const crypto = require('crypto');
 const argon2 = require('argon2');
 const { Pool } = require('pg');
 const { Wallet, HDNodeWallet } = require('ethers');
-const app = require('fastify')({ logger: true, trustProxy: true });
+const app = require('fastify')({ logger: true, trustProxy: 1 });
 const env = process.env;
 const db = new Pool({ connectionString: env.DATABASE_URL });
 const CONFIG = {
@@ -21,6 +21,14 @@ const newCode = () => {
 const checkPassword = (p) => {
   if (typeof p !== 'string' || !/^(?=.*[A-Za-z])(?=.*\d).{12,50}$/.test(p)) throw fail(400, 'Password must be 12-50 characters with letters and numbers');
 };
+const attempts = new Map(); // wrong passwords per User ID
+async function guard(userId, verify) {
+  const a = attempts.get(userId);
+  if (a && a.count >= 5 && Date.now() < a.until) throw fail(429, 'Too many wrong attempts. Try again in 15 minutes');
+  if (await verify()) return attempts.delete(userId);
+  attempts.set(userId, { count: a && Date.now() < a.until ? a.count + 1 : 1, until: Date.now() + 900000 });
+  throw fail(401, 'Wrong User ID or password / recovery phrase');
+}
 async function startSession(req, reply, userId) {
   const token = crypto.randomBytes(32).toString('hex');
   await db.query("INSERT INTO sessions VALUES ($1,$2,now()+interval '1 day')", [sha(token), userId]);
@@ -97,7 +105,7 @@ async function main() {
   app.post('/api/login', limited, async (req, reply) => {
     const { userId, password } = req.body || {};
     const u = (await db.query('SELECT * FROM users WHERE user_code=$1', [clean(userId).toUpperCase()])).rows[0];
-    if (!u || !(await argon2.verify(u.password_hash, String(password)))) throw fail(401, 'Wrong User ID or password');
+    await guard(clean(userId), async () => u && argon2.verify(u.password_hash, String(password)));
     await startSession(req, reply, u.id);
     return { ok: true };
   });
@@ -107,7 +115,7 @@ async function main() {
     const { userId, phrase, password } = req.body || {};
     checkPassword(password);
     const u = (await db.query('SELECT * FROM users WHERE user_code=$1', [clean(userId).toUpperCase()])).rows[0];
-    if (!u || !(await argon2.verify(u.recovery_hash, clean(phrase)))) throw fail(401, 'Wrong User ID or recovery phrase');
+    await guard(clean(userId), async () => u && argon2.verify(u.recovery_hash, clean(phrase)));
     await db.query('UPDATE users SET password_hash=$1 WHERE id=$2', [await argon2.hash(password), u.id]);
     await db.query('DELETE FROM sessions WHERE user_id=$1', [u.id]);
     return { ok: true };
@@ -127,7 +135,7 @@ async function main() {
   app.get('/api/history', async (req) => {
     const user = await currentUser(req);
     return (await db.query(`SELECT 'deposit' AS type,asset,txid,NULL AS to_address,amount,0 AS fee,confirmations,status,created_at,false AS manual FROM deposits WHERE user_id=$1 UNION ALL SELECT 'withdraw',asset,txid,to_address,amount,fee,0,status,created_at,status='pending' AND NOT approved AND (review OR (SELECT value FROM settings WHERE key='withdrawals_manual')='true') FROM withdrawals WHERE user_id=$1 ORDER BY created_at DESC LIMIT 50`, [user.id])).rows
-      .map((d) => ({ ...d, fee: Number(d.fee) / 10 ** CONFIG[d.asset].decimals, explorer: d.txid && (d.asset === 'USDT' ? env.EXPLORER_POLYGON || 'https://amoy.polygonscan.com/tx/' : env.EXPLORER_QBTC) && (d.asset === 'USDT' ? env.EXPLORER_POLYGON || 'https://amoy.polygonscan.com/tx/' : env.EXPLORER_QBTC) + d.txid, amount: Number(d.amount) / 10 ** CONFIG[d.asset].decimals }));
+      .map((d) => ({ ...d, fee: Number(d.fee) / 10 ** CONFIG[d.asset].decimals, explorer: d.txid && (d.asset === 'USDT' ? env.EXPLORER_POLYGON || 'https://amoy.polygonscan.com/tx/' : d.asset === 'USDT') && (env.EXPLORER_POLYGON || 'https://amoy.polygonscan.com/tx/') + d.txid, amount: Number(d.amount) / 10 ** CONFIG[d.asset].decimals }));
   });
 
   // QBTC has no working public explorer, so show what our own node knows

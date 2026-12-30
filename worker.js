@@ -8,7 +8,8 @@ module.exports = ({ db, CONFIG, qbtc, log }) => {
   const userAddresses = async (chain) => new Map((await db.query(
     'SELECT address,user_id FROM deposit_addresses WHERE chain=$1', [chain])).rows.map((r) => [r.address, r.user_id]));
 
-  const record = (userId, chain, asset, txid, index, units) => db.query(
+  // Zero-value transfers (address poisoning) are ignored; they would break the scan
+  const record = (userId, chain, asset, txid, index, units) => units > 0n && db.query(
     `INSERT INTO deposits(user_id,chain,asset,txid,output_index,amount,status) VALUES($1,$2,$3,$4,$5,$6,$7)
      ON CONFLICT (chain,txid,output_index) DO NOTHING`,
     [userId, chain, asset, txid, index, units.toString(),
