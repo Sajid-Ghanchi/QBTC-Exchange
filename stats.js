@@ -17,6 +17,7 @@ module.exports = async ({ db, qbtc, log }) => {
     const stats = {
       at: Date.now(), hot,
       qbtc: await safe(() => qbtc('getbalance')),
+      qbtcMain: await safe(() => qbtc('getrawchangeaddress')),
       block: node?.blocks, blockTime: node?.time,
       pol: await safe(async () => Number(formatEther(await provider.getBalance(hot)))),
       hotUsdt: await safe(() => usdt(hot)),

@@ -165,7 +165,9 @@ async function main() {
 
   await require('./trade')({ app, db, currentUser });
   await require('./stats')({ db, qbtc, log: app.log });
-  const jobs = await require('./sweep')({ db, CONFIG, log: app.log });
+  const sweepJobs = await require('./sweep')({ db, CONFIG, log: app.log });
+  const manualJobs = await require('./manual')({ db, qbtc, log: app.log });
+  const jobs = async () => { await sweepJobs(); await manualJobs(); };
   await require('./withdraw')({ app, db, currentUser, CONFIG, qbtc, jobs });
   await app.listen({ port: 3000, host: '0.0.0.0' });
   require('./worker')({ db, CONFIG, qbtc, log: app.log });
